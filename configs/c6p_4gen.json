@@ -1,0 +1,16 @@
+{
+    "experiment_id": "c6_lowered_fraction",
+    "suffix_time": false,
+    "sim_data_path": null,
+    "parca_options": {"cpus": 4},
+    "generations": 4,
+    "n_init_sims": 1,
+    "single_daughters": true,
+    "fail_at_max_duration": true,
+    "emitter": "parquet",
+    "emitter_arg": {"out_dir": "out"},
+    "analysis_options": {
+        "single": {"mass_fraction_summary": {}},
+        "multigeneration": {}
+    }
+}
