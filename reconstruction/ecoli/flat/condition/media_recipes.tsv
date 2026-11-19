@@ -7,6 +7,8 @@
 "minimal_acetate"	"MIX0-58"	1.0	""	0	[]	[]	[]	[]
 "minimal_fumarate"	"MIX0-55"	1.0	""	0	["FUM"]	[Infinity]	[]	[]
 "minimal_malate"	"MIX0-55"	1.0	""	0	["MAL"]	[Infinity]	[]	[]
+"minimal_fructose"	"MIX0-55"	1.0	""	0	["FRU"]	[Infinity]	[]	[]
+"minimal_pyruvate"	"MIX0-55"	1.0	""	0	["PYRUVATE"]	[Infinity]	[]	[]
 "minimal_succinate"	"MIX0-844"	1.0	""	0	[]	[]	[]	[]
 "minimal_minus_calcium"	"MIX0-57"	1.0	""	0	["CA+2"]	[-Infinity]	[]	[]
 "minimal_minus_magnesium"	"MIX0-57"	1.0	""	0	["MG+2"]	[-Infinity]	[]	[]

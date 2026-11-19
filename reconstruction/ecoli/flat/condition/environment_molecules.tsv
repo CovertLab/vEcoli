@@ -5,6 +5,7 @@
 "FUM"	"[p]"	"None"
 "MAL"	"[p]"	"None"
 "SUC"	"[p]"	"None"
+"FRU"	"[p]"	"None"
 "OXYGEN-MOLECULE"	"[p]"	"None"
 "AMMONIUM"	"[c]"	"None"
 "NA+"	"[p]"	"None"
@@ -88,3 +89,4 @@
 "PROTON"	"[p]"	"None"
 "ETOH"	"[p]"	"None"
 "IMIDAZOLE-PYRUVATE"	"[c]"	"None"
+"PYRUVATE"	"[p]"	"None"

@@ -1,0 +1,144 @@
+{
+    "inherit_from": ["metabolism_redux.json"],
+
+    "experiment_id": "cra_7",
+    "suffix_time": false,
+    "parca_options": {
+        "cpus": 8
+    },
+    "fail_at_max_duration": true,
+    "generations": 3,
+    "n_init_sims": 1,
+    "max_duration" : 10800,
+    "variants": {
+        "media_switch": {
+            "media": {"value": [["minimal", "minimal_acetate"]]},
+            "times": {"value": [[0, 2000]]},
+            "fields": {"value": [{"GLC": [null, 0.0]}]},
+            "op": "zip"
+        }
+    },
+
+    "sim_data_path": null,
+    "emitter": "parquet",
+    "emitter_arg": {
+        "out_dir": "out"
+    },
+    "skip_baseline": false,
+    "analysis_options": {
+        "experiment_id": ["cra_7"], 
+        "variant_data_dir": ["out/cra_7/variant_sim_data"],
+        "multiseed": {
+        },
+        "multigeneration": {
+            "gene_counts": {
+                "gene_ids": ["EG10699"],
+                "per_gene": true,
+                "include_new_genes": false
+            },
+
+            "selected_bulk": {
+                "plot_concentration": true,
+                "plot_species": [
+                    "PD00521[c]",
+                    "PC00061[c]",
+                    "CPLX-127[c]",
+                    "FRU1P[c]",
+                    "FRUCTOSE-16-DIPHOSPHATE[c]"
+                    ]
+                },
+            "selected_fluxes": {
+                "show_enzyme_counts": true,
+                "show_flux_averages": true,
+                "row_height": 2,
+                "col_width": 4,
+                "plot_reactions" : [
+                    {"ADENYLATECYC-RXN": "ADENYLATECYC-RXN (cyaA)"},
+                    {"RXN0-5038": "RXN0-5038 (cpdA)"},
+
+                    {"TRANS-RXN-157": "TRANS-RXN-157 (PTS system)"},
+                    {"ALDOSE-1-EPIMERASE-RXN": "ALDOSE-1-EPIMERASE-RXN"},
+                    {"GLUCOKIN-RXN": "GLUCOKIN-RXN (glk)"},
+                    {"L-GLN-FRUCT-6-P-AMINOTRANS-RXN": "L-GLN-FRUCT-6-P-AMINOTRANS-RXN (glmS)"},
+                    {"5.4.2.10-RXN": "5.4.2.10-RXN (glmM)"},
+                    {"2.3.1.157-RXN": "2.3.1.157-RXN (glmU)"},
+                    {"NAG1P-URIDYLTRANS-RXN": "NAG1P-URIDYLTRANS-RXN (glmU)"}
+                ]
+            }
+        },
+        "multivariant" : {
+        },
+        "single": {
+
+            "selected_fluxes": {
+                "show_enzyme_counts": true,
+                "row_height": 2,
+                "col_width": 4,
+                "plot_reactions" : [
+                    "PGLUCISOM-RXN",
+                    "L-GLN-FRUCT-6-P-AMINOTRANS-RXN",
+                    "5.4.2.10-RXN",
+                    "2.3.1.157-RXN",
+                    "NAG1P-URIDYLTRANS-RXN",
+
+                    "UDPNACETYLGLUCOSAMENOLPYRTRANS-RXN",
+                    "UDPNACETYLMURAMATEDEHYDROG-RXN",
+                    "UDP-NACMUR-ALA-LIG-RXN",
+                    "UDP-NACMURALA-GLU-LIG-RXN",
+                    "UDP-NACMURALGLDAPLIG-RXN",
+                    "UDP-NACMURALGLDAPAALIG-RXN",
+                    "PHOSNACMURPENTATRANS-RXN",
+                    "NACGLCTRANS-RXN",
+                    "TRANS-RXN0-286",
+
+                    "TRANS-RXN0-226",
+                    "RXN0-5225",
+                    "RXN0-5226",
+                    "RXN0-4621",
+                    "RXN0-4641",
+                    "NAG6PDEACET-RXN",
+                    "5.4.2.10-RXN",
+                    "2.3.1.157-RXN",
+                    "NAG1P-URIDYLTRANS-RXN",
+                    "RXN0-5227",
+                    "RXN0-7022",
+                    "RXN0-2061",
+                    "RXN0-2361",
+                    "RXN0-961",
+                    "N-ACETYLGLUCOSAMINE-KINASE-RXN"
+                ]
+            }
+        }
+    },
+    "spatial_environment_config": {
+        "multibody": {
+            "bounds": [
+                "!units[50 micrometer]",
+                "!units[50 micrometer]"
+            ]
+        },
+        "reaction_diffusion": {
+            "molecules": [
+                "GLC"
+            ],
+            "n_bins": [10, 10],
+            "bounds": [
+                "!units[50 micrometer]",
+                "!units[50 micrometer]"
+            ],
+            "depth": "!units[3000.0 micrometer]",
+            "diffusion": "!units[600 micrometer ** 2 / second]"
+        }
+    },
+    "topology": {
+        "field_timeline": {
+            "global": ["global"],
+            "fields": ["..",  "..", "fields"]
+        }
+    },
+    "process_configs": {
+       
+    },
+    "flow": {
+    }
+}

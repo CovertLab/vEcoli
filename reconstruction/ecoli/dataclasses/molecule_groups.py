@@ -217,7 +217,7 @@ class MoleculeGroups(object):
             ],
             "RNAP_subunits": RNAP_subunits,
             "ribosomal_proteins": ribosomal_proteins,
-            "carbon_sources": ["GLC[p]", "ACET[p]", "SUC[p]"],
+            "carbon_sources": ["GLC[p]", "ACET[p]", "SUC[p]", "FRU[p]"],
             # Common names of the seven rRNA operons
             "rRNA_operons": ["rrnA", "rrnB", "rrnC", "rrnD", "rrnE", "rrnG", "rrnH"],
             # List of IDs of genes that consist each of the seven rRNA operons
