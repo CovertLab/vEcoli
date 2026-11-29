@@ -3909,9 +3909,8 @@ def calculatePromoterBoundProbability(sim_data, cell_specs):
     # with 14 LexA-regulated cistrons each) inflate n_promoter_targets and
     # underestimate the TF's probability of being bound. Applied to sim_data
     # fit for directional mRNA decay.
-    if sim_data.fit_for_directional_mrna_decay:
-        regulation.sum_duplicates()
-        regulation.data[:] = 1
+    regulation.sum_duplicates()
+    regulation.data[:] = 1
     rna_coords = sim_data.process.transcription.rna_data["replication_coordinate"]
 
     for conditionKey in sorted(cell_specs):
@@ -3983,18 +3982,32 @@ def calculatePromoterBoundProbability(sim_data, cell_specs):
                     else:
                         pPromoterBound[conditionKey][tf] = 0.0
 
-                # If TF is active in its unbound state
+                # If TF is active in its unbound state; changed so that the limited_tf_counts calculate the total TF counts
                 else:
-                    if tfConc > 0:
-                        pPromoterBound[conditionKey][tf] = (
-                            1.0
-                            - limited_tf_counts
-                            * sim_data.process.transcription_regulation.p_promoter_bound_SKd(
-                                signalConc, kd, signalCoeff
-                            )
-                        )
-                    else:
-                        pPromoterBound[conditionKey][tf] = 0.0
+                    inactive_tf_idx = bulk_name_to_idx(
+                        boundId + "[c]",
+                        cell_specs[conditionKey]["bulkAverageContainer"]["id"]
+                    )
+
+                    inactive_tf_counts = counts(
+                        cell_specs[conditionKey]["bulkAverageContainer"],
+                        inactive_tf_idx
+                    )
+
+                    total_tf_counts = tf_counts + inactive_tf_counts
+
+                    limited_tf_counts = min(
+                        1, total_tf_counts * init_to_average / tf_targets
+                    )
+
+                    f = sim_data.process.transcription_regulation.p_promoter_bound_SKd(
+                        signalConc, kd, signalCoeff
+                    )
+
+                    pPromoterBound[conditionKey][tf] = (
+                        limited_tf_counts * (1.0 - f)
+                    )
+
 
             elif tfType == "2CS":
                 # Get bulk average concentrations of active and inactive TF
