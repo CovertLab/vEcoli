@@ -1,13 +1,13 @@
 {
     "inherit_from": ["metabolism_redux.json"],
 
-    "experiment_id": "cra_7",
+    "experiment_id": "cra9",
     "suffix_time": false,
     "parca_options": {
         "cpus": 8
     },
     "fail_at_max_duration": true,
-    "generations": 3,
+    "generations": 1,
     "n_init_sims": 1,
     "max_duration" : 10800,
     "variants": {
@@ -24,10 +24,8 @@
     "emitter_arg": {
         "out_dir": "out"
     },
-    "skip_baseline": false,
+    "skip_baseline": true,
     "analysis_options": {
-        "experiment_id": ["cra_7"], 
-        "variant_data_dir": ["out/cra_7/variant_sim_data"],
         "multiseed": {
         },
         "multigeneration": {
@@ -46,25 +44,7 @@
                     "FRU1P[c]",
                     "FRUCTOSE-16-DIPHOSPHATE[c]"
                     ]
-                },
-            "selected_fluxes": {
-                "show_enzyme_counts": true,
-                "show_flux_averages": true,
-                "row_height": 2,
-                "col_width": 4,
-                "plot_reactions" : [
-                    {"ADENYLATECYC-RXN": "ADENYLATECYC-RXN (cyaA)"},
-                    {"RXN0-5038": "RXN0-5038 (cpdA)"},
-
-                    {"TRANS-RXN-157": "TRANS-RXN-157 (PTS system)"},
-                    {"ALDOSE-1-EPIMERASE-RXN": "ALDOSE-1-EPIMERASE-RXN"},
-                    {"GLUCOKIN-RXN": "GLUCOKIN-RXN (glk)"},
-                    {"L-GLN-FRUCT-6-P-AMINOTRANS-RXN": "L-GLN-FRUCT-6-P-AMINOTRANS-RXN (glmS)"},
-                    {"5.4.2.10-RXN": "5.4.2.10-RXN (glmM)"},
-                    {"2.3.1.157-RXN": "2.3.1.157-RXN (glmU)"},
-                    {"NAG1P-URIDYLTRANS-RXN": "NAG1P-URIDYLTRANS-RXN (glmU)"}
-                ]
-            }
+                }
         },
         "multivariant" : {
         },
