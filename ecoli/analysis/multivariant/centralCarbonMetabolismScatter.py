@@ -36,20 +36,20 @@ FLUX_UNITS = COUNTS_UNITS / VOLUME_UNITS / TIME_UNITS
 TIMESTEP = 1 * TIME_UNITS
 
 
-def compute_central_metabolism(
+def load_central_metabolism_raw(
     params: dict[str, Any],
     conn: "DuckDBPyConnection",
     history_sql: str,
     config_sql: str,
     sim_data_dict: dict[str, dict[int, str]],
     validation_data_paths: list[str],
-    per_variant_params: dict[int, Any],
-) -> tuple[pl.DataFrame, pl.DataFrame, dict[int, str]]:
-    """Per-variant mean simulated vs. Toya 2010 central carbon fluxes.
+) -> dict[str, Any]:
+    """Masses and Toya-matched simulated fluxes for every timestep.
 
-    Returns (df_all: one row per variant x Toya reaction with toya_mean/stdev,
-    sim_mean/stdev and the variant's R^2 values; summary_df: one row per
-    variant with pearson_r2 and r_squared; variant id -> variant label)."""
+    Returns a dict with raw (polars: variant, lineage_seed, generation,
+    cell_mass, dry_mass, ...), sim_reaction_fluxes (Unum array, timesteps x
+    common_reactions), validation_data, toya_reactions, common_reactions,
+    cell_density."""
     REDUXCLASSIC = params.get("is_redux", True)
 
     with open_arbitrary_sim_data(sim_data_dict) as f:
@@ -94,6 +94,87 @@ def compute_central_metabolism(
     else:
         sim_reaction_fluxes = CONC_UNITS / TIMESTEP * flux_matrix
 
+    return {
+        "raw": raw,
+        "sim_reaction_fluxes": sim_reaction_fluxes,
+        "validation_data": validation_data,
+        "toya_reactions": toya_reactions,
+        "common_reactions": common_reactions,
+        "cell_density": cell_density,
+    }
+
+
+def toya_fit(data: dict[str, Any], mask: np.ndarray) -> dict[str, Any]:
+    """Toya 2010 vs mean simulated flux over the timesteps selected by mask
+    (from :py:func:`load_central_metabolism_raw`), with R^2 to y = x and
+    Pearson R^2. Toya fluxes are converted with those timesteps' masses."""
+    raw = data["raw"]
+    validation_data = data["validation_data"]
+    toya_reactions = data["toya_reactions"]
+    common_reactions = data["common_reactions"]
+    cell_density = data["cell_density"]
+
+    cell_masses_ref = units.fg * raw.filter(pl.Series(mask))["cell_mass"]
+    dry_masses_ref = units.fg * raw.filter(pl.Series(mask))["dry_mass"]
+
+    toya_fluxes = toya.adjust_toya_data(
+        validation_data.reactionFlux.toya2010fluxes["reactionFlux"],
+        cell_masses_ref,
+        dry_masses_ref,
+        cell_density,
+    )
+    toya_stdevs = toya.adjust_toya_data(
+        validation_data.reactionFlux.toya2010fluxes["reactionFluxStdev"],
+        cell_masses_ref,
+        dry_masses_ref,
+        cell_density,
+    )
+
+    sim_flux_means, sim_flux_stdevs = toya.process_simulated_fluxes(
+        toya_reactions, common_reactions, data["sim_reaction_fluxes"][mask, :]
+    )
+    toya_flux_means = toya.process_toya_data(
+        common_reactions, toya_reactions, toya_fluxes
+    )
+    toya_flux_stdevs = toya.process_toya_data(
+        common_reactions, toya_reactions, toya_stdevs
+    )
+
+    sim_means_num = sim_flux_means.asNumber(FLUX_UNITS)
+    toya_means_num = toya_flux_means.asNumber(FLUX_UNITS)
+    ss_res = np.sum((sim_means_num - toya_means_num) ** 2)
+    ss_tot = np.sum((toya_means_num - np.mean(toya_means_num)) ** 2)
+    pearson_r = float(np.corrcoef(sim_means_num, toya_means_num)[0, 1])
+    return {
+        "sim_means": sim_means_num,
+        "sim_stdevs": sim_flux_stdevs.asNumber(FLUX_UNITS),
+        "toya_means": toya_means_num,
+        "toya_stdevs": toya_flux_stdevs.asNumber(FLUX_UNITS),
+        "r_squared": float(1 - ss_res / ss_tot),
+        "pearson_r2": pearson_r**2,
+    }
+
+
+def compute_central_metabolism(
+    params: dict[str, Any],
+    conn: "DuckDBPyConnection",
+    history_sql: str,
+    config_sql: str,
+    sim_data_dict: dict[str, dict[int, str]],
+    validation_data_paths: list[str],
+    per_variant_params: dict[int, Any],
+) -> tuple[pl.DataFrame, pl.DataFrame, dict[int, str]]:
+    """Per-variant mean simulated vs. Toya 2010 central carbon fluxes.
+
+    Returns (df_all: one row per variant x Toya reaction with toya_mean/stdev,
+    sim_mean/stdev and the variant's R^2 values; summary_df: one row per
+    variant with pearson_r2 and r_squared; variant id -> variant label)."""
+    data = load_central_metabolism_raw(
+        params, conn, history_sql, config_sql, sim_data_dict, validation_data_paths
+    )
+    raw = data["raw"]
+    toya_reactions = data["toya_reactions"]
+
     unique_variants = sorted(raw["variant"].unique().to_list())
     variant_col = raw["variant"].to_numpy()
 
@@ -108,44 +189,10 @@ def compute_central_metabolism(
             else variant_label_list
         )
         variant_label_by_id[variant_val] = variant_label
-        mask = variant_col == variant_val
-
-        cell_masses_ref = units.fg * raw.filter(pl.Series(mask))["cell_mass"]
-        dry_masses_ref = units.fg * raw.filter(pl.Series(mask))["dry_mass"]
-
-        toya_fluxes = toya.adjust_toya_data(
-            validation_data.reactionFlux.toya2010fluxes["reactionFlux"],
-            cell_masses_ref,
-            dry_masses_ref,
-            cell_density,
-        )
-        toya_stdevs = toya.adjust_toya_data(
-            validation_data.reactionFlux.toya2010fluxes["reactionFluxStdev"],
-            cell_masses_ref,
-            dry_masses_ref,
-            cell_density,
-        )
-
-        sim_flux_means, sim_flux_stdevs = toya.process_simulated_fluxes(
-            toya_reactions, common_reactions, sim_reaction_fluxes[mask, :]
-        )
-        toya_flux_means = toya.process_toya_data(
-            common_reactions, toya_reactions, toya_fluxes
-        )
-        toya_flux_stdevs = toya.process_toya_data(
-            common_reactions, toya_reactions, toya_stdevs
-        )
-
-        sim_means_num = sim_flux_means.asNumber(FLUX_UNITS)
-        sim_stdevs_num = sim_flux_stdevs.asNumber(FLUX_UNITS)
-        toya_means_num = toya_flux_means.asNumber(FLUX_UNITS)
-        toya_stdevs_num = toya_flux_stdevs.asNumber(FLUX_UNITS)
-
-        ss_res = np.sum((sim_means_num - toya_means_num) ** 2)
-        ss_tot = np.sum((toya_means_num - np.mean(toya_means_num)) ** 2)
-        r_squared = float(1 - ss_res / ss_tot)
-        pearson_r = float(np.corrcoef(sim_means_num, toya_means_num)[0, 1])
-        pearson_r2 = pearson_r**2
+        fit = toya_fit(data, variant_col == variant_val)
+        sim_means_num, sim_stdevs_num = fit["sim_means"], fit["sim_stdevs"]
+        toya_means_num, toya_stdevs_num = fit["toya_means"], fit["toya_stdevs"]
+        r_squared, pearson_r2 = fit["r_squared"], fit["pearson_r2"]
 
         summary_rows.append(
             {
