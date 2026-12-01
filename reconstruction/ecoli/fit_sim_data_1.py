@@ -3554,7 +3554,8 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
             )
 
     # Initialize pPromoterBound using mean TF and ligand concentrations
-    pPromoterBound = calculatePromoterBoundProbability(sim_data, cell_specs)
+    tf_limits = {}
+    pPromoterBound = calculatePromoterBoundProbability(sim_data, cell_specs, tf_limits)
     pInit0 = None
     lastNorm = np.inf
 
@@ -3634,6 +3635,15 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
         )
         pdiff = build_matrix_pdiff(sim_data, H_col_name_to_index)
 
+        # Upper bound of each P: the TF-limiting factor L of the TF in the
+        # condition (runtime binds at most L of the promoters); 1 for alphas
+        pMax = np.ones(H.shape[1])
+        for col_name, idx in H_col_name_to_index.items():
+            if col_name.endswith("__alpha"):
+                continue
+            tf, condition = col_name.split("__", 1)
+            pMax[idx] = tf_limits[condition][tf]
+
         # On first iteration, save the value of the initial p
         if i == 0:
             pInit0 = pInit.copy()
@@ -3671,7 +3681,7 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
         # TF__active and TF__inactive
         constraint_p = [
             0 <= PROMOTER_SCALING * P,
-            PROMOTER_SCALING * P <= PROMOTER_SCALING,
+            PROMOTER_SCALING * P <= PROMOTER_SCALING * pMax,
             np.diag(D) @ (PROMOTER_SCALING * P) == PROMOTER_SCALING * Drhs,
             pdiff @ (PROMOTER_SCALING * P)
             >= PROMOTER_SCALING * PROMOTER_PDIFF_THRESHOLD,
@@ -3855,7 +3865,7 @@ def fitLigandConcentrations(sim_data, cell_specs):
         sim_data.process.equilibrium.set_rev_rate(boundId + "[c]", kdNew * fwdRate)
 
 
-def calculatePromoterBoundProbability(sim_data, cell_specs):
+def calculatePromoterBoundProbability(sim_data, cell_specs, tf_limits=None):
     """
     Calculate the probability that a transcription factor is bound to its
     associated promoter for all simulated growth conditions. The bulk
@@ -3933,6 +3943,7 @@ def calculatePromoterBoundProbability(sim_data, cell_specs):
             curr_tf_idx = bulk_name_to_idx(
                 tf + "[c]", cell_specs[conditionKey]["bulkAverageContainer"]["id"]
             )
+            # tf_counts is the count of active form; total_tf_counts: tf_counts + inactive_tf_counts
             tf_counts = counts(
                 cell_specs[conditionKey]["bulkAverageContainer"], curr_tf_idx
             )
@@ -3970,9 +3981,26 @@ def calculatePromoterBoundProbability(sim_data, cell_specs):
                 ).asNumber(units.mol / units.L)
                 tfConc = (countsToMolar * tf_counts).asNumber(units.mol / units.L)
 
-                # If TF is active in its bound state
+                # If TF is active in its bound state; limited_tf_counts uses the
+                # total TF counts (active ligand-bound + inactive ligand-free)
                 if tf == boundId:
                     if tfConc > 0:
+                        inactive_tf_idx = bulk_name_to_idx(
+                            sim_data.process.equilibrium.get_unbound(boundId + "[c]"),
+                            cell_specs[conditionKey]["bulkAverageContainer"]["id"],
+                        )
+
+                        inactive_tf_counts = counts(
+                            cell_specs[conditionKey]["bulkAverageContainer"],
+                            inactive_tf_idx,
+                        )
+
+                        total_tf_counts = tf_counts + inactive_tf_counts
+
+                        limited_tf_counts = min(
+                            1, total_tf_counts * init_to_average / tf_targets
+                        )
+
                         pPromoterBound[conditionKey][tf] = (
                             limited_tf_counts
                             * sim_data.process.transcription_regulation.p_promoter_bound_SKd(
@@ -4031,11 +4059,28 @@ def calculatePromoterBoundProbability(sim_data, cell_specs):
                 if activeTfConc == 0 and inactiveTfConc == 0:
                     pPromoterBound[conditionKey][tf] = 0.0
                 else:
+                    # limited_tf_counts uses the total TF counts
+                    # (active phosphorylated + inactive unphosphorylated)
+                    inactive_tf_counts = counts(
+                        cell_specs[conditionKey]["bulkAverageContainer"],
+                        inactive_tf_idx,
+                    )
+
+                    total_tf_counts = tf_counts + inactive_tf_counts
+
+                    limited_tf_counts = min(
+                        1, total_tf_counts * init_to_average / tf_targets
+                    )
+
                     pPromoterBound[conditionKey][tf] = (
                         limited_tf_counts
                         * activeTfConc
                         / (activeTfConc + inactiveTfConc)
                     )
+
+            # Save the TF-limiting factor (upper bound of P at runtime)
+            if tf_limits is not None:
+                tf_limits.setdefault(conditionKey, {})[tf] = limited_tf_counts
 
     # Check for any inconsistencies that could lead to feasbility issues when fitting
     for condition in pPromoterBound:
