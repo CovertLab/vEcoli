@@ -2145,55 +2145,41 @@ class Transcription(object):
         # of the TF effect shifts with ppGpp:
         delta_with_ppgpp = delta_prob_with_ppgpp @ p_promoter_bound
 
-        if getattr(sim_data, "fit_for_directional_mrna_decay", False):
-            # Find the ppGpp regulated synthesis probability, using exp_free and
-            # exp_ppgpp, such that after TF binding scales it at runtime, it will
-            # reproduce the measured basal expression (i.e. should collapse into
-            # the same thing as when ppGpp isn't on).
+        # Find the ppGpp regulated synthesis probability, using exp_free and
+        # exp_ppgpp, such that after TF binding scales it at runtime, it will
+        # reproduce the measured basal expression (i.e. should collapse into
+        # the same thing as when ppGpp isn't on).
 
-            # Start from the measured basal RNA expression, converted to a
-            # synthesis probability by multiplying by factor (see above). Since
-            # rna_expression comes from RNA-seq of cells in which TFs are already
-            # active, this probability already includes the average basal TF
-            # effect:
-            new_prob = normalize(self.rna_expression[condition] * factor)
+        # Start from the measured basal RNA expression, converted to a
+        # synthesis probability by multiplying by factor (see above). Since
+        # rna_expression comes from RNA-seq of cells in which TFs are already
+        # active, this probability already includes the average basal TF
+        # effect:
+        new_prob = normalize(self.rna_expression[condition] * factor)
 
-            # During the sim, the ppGpp-regulated synthesis probability is
-            # multiplied by (1 + delta_with_ppgpp). new_prob currently holds
-            # the measured basal expression, which already includes the TF
-            # effect, so divide by (1 + delta_with_ppgpp) once here to get the
-            # ppGpp-regulated synthesis probability before any TF effect.
-            # This is done because exp_free and exp_ppgpp are rescaled below
-            # so that synth_prob_from_ppgpp returns this new_prob at the basal
-            # condition's ppGpp concentration (i.e. in the basal condition, the
-            # ppGpp-on synthesis probability then matches the ppGpp-off one,
-            # basal_prob plus the absolute TF effect).
-            # Then, during the sim, when TF binding multiplies it by
-            # (1 + delta_with_ppgpp), the result matches the measured basal
-            # expression, rather than the measured expression with the TF
-            # effect applied a second time on top.
+        # During the sim, the ppGpp-regulated synthesis probability is
+        # multiplied by (1 + delta_with_ppgpp). new_prob currently holds
+        # the measured basal expression, which already includes the TF
+        # effect, so divide by (1 + delta_with_ppgpp) once here to get the
+        # ppGpp-regulated synthesis probability before any TF effect.
+        # This is done because exp_free and exp_ppgpp are rescaled below
+        # so that synth_prob_from_ppgpp returns this new_prob at the basal
+        # condition's ppGpp concentration (i.e. in the basal condition, the
+        # ppGpp-on synthesis probability then matches the ppGpp-off one,
+        # basal_prob plus the absolute TF effect).
+        # Then, during the sim, when TF binding multiplies it by
+        # (1 + delta_with_ppgpp), the result matches the measured basal
+        # expression, rather than the measured expression with the TF
+        # effect applied a second time on top.
 
-            # Only divide where (1 + delta_with_ppgpp) is safely above 0. A value
-            # <= 0 means an always-bound repressor shuts the TU off, and a tiny
-            # positive value (e.g. float rounding) would blow the TU up to a huge
-            # probability that swamps all others after normalizing. Thus, those
-            # TUs keep their current probability to avoid this happening:
-            can_divide = (1 + delta_with_ppgpp) > 1e-6  # valid value mask
-            new_prob[can_divide] /= 1 + delta_with_ppgpp[can_divide]
-            new_prob[~can_divide] = old_prob[~can_divide]
-        else:
-            delta_prob_no_ppgpp = (
-                sim_data.process.transcription_regulation.get_delta_prob_matrix(
-                    ppgpp=False
-                )
-            )
-            delta_no_ppgpp = delta_prob_no_ppgpp @ p_promoter_bound
-
-            # Calculate the required probability to match expression without ppGpp
-            new_prob = (
-                normalize(self.rna_expression[condition] * factor) + delta_no_ppgpp
-            ) / (1 + delta_with_ppgpp)
-            new_prob[new_prob < 0] = old_prob[new_prob < 0]
+        # Only divide where (1 + delta_with_ppgpp) is safely above 0. A value
+        # <= 0 means an always-bound repressor shuts the TU off, and a tiny
+        # positive value (e.g. float rounding) would blow the TU up to a huge
+        # probability that swamps all others after normalizing. Thus, those
+        # TUs keep their current probability to avoid this happening:
+        can_divide = (1 + delta_with_ppgpp) > 1e-6  # valid value mask
+        new_prob[can_divide] /= 1 + delta_with_ppgpp[can_divide]
+        new_prob[~can_divide] = old_prob[~can_divide]
         new_prob = normalize(new_prob)
 
         # Determine adjustments to the current ppGpp expression to scale
