@@ -24,4 +24,4 @@
 "narL"	"PHOSPHO-NARL"	"minimal_plus_nitrate"	{}	"minimal"	{}	"2CS"
 "crp"	"CPLX0-226"	"minimal_acetate"	{}	"minimal"	{}	"1CS"
 "lrhA"	"EG12123-MONOMER"	"minimal"	{}	"minimal_plus_amino_acids"	{}	"0CS"
-"cra"	"PC00061"	"minimal_pyruvate"	{}	"minimal_fructose"	{}	"1CS"
+"cra"	"PC00061"	"minimal_pyruvate"	{}	"minimal"	{}	"1CS"
