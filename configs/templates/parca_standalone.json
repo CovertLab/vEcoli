@@ -39,7 +39,7 @@
 
         # TF calibration options (defaults reproduce the original calibration):
         # tf_fc_placement: "legacy" or "nutrient" placement of TF fold changes
-        # ppgpp_baseline_correction: remove the runtime ppGpp baseline from TF-condition targets
+        # ppgpp_baseline_correction: include the runtime ppGpp baseline of each condition in the TF fit
         # forward_ligand_fit: fit ligand Kd through the forward binding equilibrium
         # ligand_kd_reg_coeff: weight keeping the fitted Kd near its input value
         # refresh_promoter_bound: recompute stored promoter occupancies from final parameters

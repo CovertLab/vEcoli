@@ -92,8 +92,9 @@ def fitSimData_1(raw_data, **kwargs):
                     defined in configs/default.json)
             tf_fc_placement (str) - "legacy" (default) or "nutrient"; placement
                     of TF fold changes around basal expression
-            ppgpp_baseline_correction (bool) - if True, remove the runtime ppGpp
-                    baseline from TF-condition targets before fitting alpha and r
+            ppgpp_baseline_correction (bool) - if True, fit alpha and r to the
+                    synthesis probabilities including the runtime ppGpp baseline of
+                    each condition relative to basal (targets are unchanged)
             forward_ligand_fit (bool) - if True, fit ligand Kd of eligible
                     one-component TFs through the forward binding equilibrium
             ligand_kd_reg_coeff (float) - weight of the penalty keeping the
@@ -366,7 +367,11 @@ def promoter_binding(sim_data, cell_specs, **kwargs):
     if VERBOSE > 0:
         print("Fitting promoter binding")
     # noinspection PyTypeChecker
-    fitPromoterBoundProbability(sim_data, cell_specs)
+    fitPromoterBoundProbability(
+        sim_data,
+        cell_specs,
+        ppgpp_baseline_correction=kwargs.get("ppgpp_baseline_correction", False),
+    )
 
     return sim_data, cell_specs
 
@@ -2930,7 +2935,74 @@ def expressionFromConditionAndFoldChange(transcription, condPerturbations, tfFCs
     return expression, cistron_expression
 
 
-def fitPromoterBoundProbability(sim_data, cell_specs):
+def ppgpp_baseline_ratio(sim_data, cell_specs, kInfo):
+    """
+    Calculates the ratio g of the ppGpp-dependent baseline synthesis
+    probability of each RNA in the condition of each entry of k to the
+    baseline in the basal condition. At runtime, the regulated synthesis
+    probability alpha + sum(r * P) is multiplied by this baseline, so
+    g * (alpha + sum(r * P)) is the synthesis probability that corresponds
+    to k. The baselines are normalized per gene copy in the same way as k.
+
+    RNAs with a baseline of zero in the basal condition must have a
+    baseline of zero in every condition. Runtime transcription then uses
+    sum(r * P) directly, which is exact for g = 1 when alpha = 0. For
+    alpha > 0 the runtime uses r / alpha instead, so g = 1 on these rows
+    is an approximation that keeps the original fit.
+
+    Inputs
+    ------
+    - kInfo: List of dictionaries that hold information on values of k -
+    kInfo[i]["condition"] and kInfo[i]["idx"] hold what condition and RNA
+    index the probability k[i] refers to, respectively.
+
+    Returns
+    --------
+    - g: Array of baseline ratios with one value for each entry of k
+    """
+    transcription = sim_data.process.transcription
+    get_average_copy_number = sim_data.process.replication.get_average_copy_number
+    replication_coordinate = transcription.rna_data["replication_coordinate"]
+
+    baselines = {}
+
+    def get_baseline(condition):
+        if condition not in baselines:
+            doubling_time = cell_specs[condition]["doubling_time"]
+            ppgpp = sim_data.growth_rate_parameters.get_ppGpp_conc(doubling_time)
+            prob, _ = transcription.synth_prob_from_ppgpp(
+                ppgpp, get_average_copy_number
+            )
+            n_avg_copy = get_average_copy_number(
+                doubling_time.asNumber(units.min), replication_coordinate
+            )
+            baselines[condition] = prob / (n_avg_copy * prob).sum()
+        return baselines[condition]
+
+    basal_baseline = get_baseline("basal")
+    g = np.ones(len(kInfo))
+
+    for i, D in enumerate(kInfo):
+        rna_idx = D["idx"]
+        baseline = get_baseline(D["condition"])[rna_idx]
+
+        if basal_baseline[rna_idx] > 0:
+            if baseline == 0:
+                raise ValueError(
+                    f"ppGpp baseline of {transcription.rna_data['id'][rna_idx]}"
+                    f" is zero in {D['condition']} but not in basal."
+                )
+            g[i] = baseline / basal_baseline[rna_idx]
+        elif baseline > 0:
+            raise ValueError(
+                f"ppGpp baseline of {transcription.rna_data['id'][rna_idx]}"
+                f" is zero in basal but not in {D['condition']}."
+            )
+
+    return g
+
+
+def fitPromoterBoundProbability(sim_data, cell_specs, ppgpp_baseline_correction=False):
     r"""
     Calculates the probabilities (P) that each transcription factor will bind
     to its target RNA. This function initially calculates these probabilities
@@ -2940,6 +3012,12 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
     to the measured RNA synthesis probabilities.
 
     v_{synth, j} = \alpha_j + \sum_{i} P_{T,i}*r_{ij}
+
+    If ppgpp_baseline_correction is True, the computed RNA synthesis
+    probability in condition c is g_{j,c} * v_{synth, j}, where g is the
+    ratio of the runtime ppGpp baseline in c to the basal baseline (see
+    ppgpp_baseline_ratio()). The rows of G and H are multiplied by g, while
+    k, the constraints, and the regularization on P are unchanged.
 
     Due to constraints applied in the optimization, both v and P need to
     be shifted from their initial values.
@@ -2952,6 +3030,9 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
     Inputs
     ------
     - cell_specs {condition (str): dict} - information about each condition
+    - ppgpp_baseline_correction (bool) - if True, include the runtime ppGpp
+    baseline of each condition relative to basal in the computed RNA
+    synthesis probabilities
 
     Modifies
     --------
@@ -3583,12 +3664,19 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
     # Build vector of existing fit transcription probabilities
     k, kInfo = build_vector_k(sim_data, cell_specs)
 
+    # Ratio of the runtime ppGpp baseline to the basal baseline for each
+    # entry of k, multiplied to the rows of G and H
+    if ppgpp_baseline_correction:
+        g = ppgpp_baseline_ratio(sim_data, cell_specs, kInfo)
+
     # Repeat for a fixed maximum number of iterations
     for i in range(PROMOTER_MAX_ITERATIONS):
         # Build matrices used in optimizing R
         G, G_row_name_to_index, G_col_name_to_index = build_matrix_G(
             sim_data, pPromoterBound
         )
+        if ppgpp_baseline_correction:
+            G = g[:, np.newaxis] * G
         Z = build_matrix_Z(sim_data, G_col_name_to_index)
         T = build_matrix_T(sim_data, G_col_name_to_index)
 
@@ -3643,6 +3731,8 @@ def fitPromoterBoundProbability(sim_data, cell_specs):
         ) = build_matrix_H(
             sim_data, G_col_name_to_index, pPromoterBound, r, fixedTFs, cell_specs
         )
+        if ppgpp_baseline_correction:
+            H = g[:, np.newaxis] * H
         pdiff = build_matrix_pdiff(sim_data, H_col_name_to_index)
 
         # Upper bound of each P: the TF-limiting factor L of the TF in the
