@@ -35,6 +35,18 @@
         # rnaseq_fill_missing_genes_from_ref: when true (default), genes missing
         # from the experimental RNA-seq dataset are filled from the reference
         # table (rnaseq_rsem_tpm_mean.tsv) using basal_expression_condition.
-        "rnaseq_fill_missing_genes_from_ref": true
+        "rnaseq_fill_missing_genes_from_ref": true,
+
+        # TF calibration options (defaults reproduce the original calibration):
+        # tf_fc_placement: "legacy" or "nutrient" placement of TF fold changes
+        # ppgpp_baseline_correction: remove the runtime ppGpp baseline from TF-condition targets
+        # forward_ligand_fit: fit ligand Kd through the forward binding equilibrium
+        # ligand_kd_reg_coeff: weight keeping the fitted Kd near its input value
+        # refresh_promoter_bound: recompute stored promoter occupancies from final parameters
+        "tf_fc_placement": "legacy",
+        "ppgpp_baseline_correction": false,
+        "forward_ligand_fit": false,
+        "ligand_kd_reg_coeff": 0.05,
+        "refresh_promoter_bound": false
     }
 }

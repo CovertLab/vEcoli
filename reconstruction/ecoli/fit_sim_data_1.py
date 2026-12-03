@@ -90,6 +90,16 @@ def fitSimData_1(raw_data, **kwargs):
             basal_expression_condition (str) - modeled condition name for
                     the baseline growth state (default: "M9 Glucose minus AAs",
                     defined in configs/default.json)
+            tf_fc_placement (str) - "legacy" (default) or "nutrient"; placement
+                    of TF fold changes around basal expression
+            ppgpp_baseline_correction (bool) - if True, remove the runtime ppGpp
+                    baseline from TF-condition targets before fitting alpha and r
+            forward_ligand_fit (bool) - if True, fit ligand Kd of eligible
+                    one-component TFs through the forward binding equilibrium
+            ligand_kd_reg_coeff (float) - weight of the penalty keeping the
+                    fitted Kd near its input value (with forward_ligand_fit)
+            refresh_promoter_bound (bool) - if True, recompute stored promoter
+                    occupancies of non-fitted conditions from final parameters
 
     """
 

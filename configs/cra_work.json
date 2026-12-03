@@ -1,13 +1,18 @@
 {
     "inherit_from": ["metabolism_redux.json"],
 
-    "experiment_id": "cra9",
+    "experiment_id": "cra11",
     "suffix_time": false,
     "parca_options": {
-        "cpus": 8
+        "cpus": 8,
+        "tf_fc_placement": "legacy",
+        "ppgpp_baseline_correction": false,
+        "forward_ligand_fit": false,
+        "ligand_kd_reg_coeff": 0.05,
+        "refresh_promoter_bound": false
     },
     "fail_at_max_duration": true,
-    "generations": 1,
+    "generations": 3,
     "n_init_sims": 1,
     "max_duration" : 10800,
     "variants": {
@@ -49,45 +54,6 @@
         "multivariant" : {
         },
         "single": {
-
-            "selected_fluxes": {
-                "show_enzyme_counts": true,
-                "row_height": 2,
-                "col_width": 4,
-                "plot_reactions" : [
-                    "PGLUCISOM-RXN",
-                    "L-GLN-FRUCT-6-P-AMINOTRANS-RXN",
-                    "5.4.2.10-RXN",
-                    "2.3.1.157-RXN",
-                    "NAG1P-URIDYLTRANS-RXN",
-
-                    "UDPNACETYLGLUCOSAMENOLPYRTRANS-RXN",
-                    "UDPNACETYLMURAMATEDEHYDROG-RXN",
-                    "UDP-NACMUR-ALA-LIG-RXN",
-                    "UDP-NACMURALA-GLU-LIG-RXN",
-                    "UDP-NACMURALGLDAPLIG-RXN",
-                    "UDP-NACMURALGLDAPAALIG-RXN",
-                    "PHOSNACMURPENTATRANS-RXN",
-                    "NACGLCTRANS-RXN",
-                    "TRANS-RXN0-286",
-
-                    "TRANS-RXN0-226",
-                    "RXN0-5225",
-                    "RXN0-5226",
-                    "RXN0-4621",
-                    "RXN0-4641",
-                    "NAG6PDEACET-RXN",
-                    "5.4.2.10-RXN",
-                    "2.3.1.157-RXN",
-                    "NAG1P-URIDYLTRANS-RXN",
-                    "RXN0-5227",
-                    "RXN0-7022",
-                    "RXN0-2061",
-                    "RXN0-2361",
-                    "RXN0-961",
-                    "N-ACETYLGLUCOSAMINE-KINASE-RXN"
-                ]
-            }
         }
     },
     "spatial_environment_config": {
