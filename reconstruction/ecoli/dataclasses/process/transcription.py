@@ -1924,7 +1924,10 @@ class Transcription(object):
         """
         Calculates expected RNA subgroup mass fractions based on ppGpp
         concentration. If ppGpp expression has not been set yet, uses default
-        measured fractions.
+        measured fractions. Masses are computed on the transcription-unit basis
+        of get_rna_class_masses(), the same convention under which the measured
+        fractions are applied in setInitialRnaExpression(), so that the two
+        agree at the basal ppGpp concentration.
 
         Args:
                 ppgpp (float with or without mol / volume units): concentration of
@@ -1938,19 +1941,54 @@ class Transcription(object):
 
         if self._ppgpp_expression_set:
             rna_exp = self.expression_from_ppgpp(ppgpp)
-            cistron_exp = self.cistron_tu_mapping_matrix.dot(rna_exp)
-            mass = self.cistron_data["mw"] * cistron_exp
-            mass = (mass / units.sum(mass)).asNumber()
-
+            masses = self.get_rna_class_masses(rna_exp)
+            total_mass = masses["rRNA"] + masses["tRNA"] + masses["mRNA"]
             fractions = {
-                "rRNA": mass[self.cistron_data["is_rRNA"]].sum(),
-                "tRNA": mass[self.cistron_data["is_tRNA"]].sum(),
-                "mRNA": mass[self.cistron_data["is_mRNA"]].sum(),
+                rna_class: (mass / total_mass).asNumber()
+                for rna_class, mass in masses.items()
             }
         else:
             fractions = self._basal_rna_fractions
 
         return fractions
+
+    def get_rna_class_masses(self, rna_counts):
+        """
+        Calculates the rRNA, tRNA and mRNA mass represented by counts (or
+        relative expression) of each transcription unit, using the same
+        mass convention as setInitialRnaExpression() in the parca, where the
+        measured subgroup mass fractions (sim_data.mass.get_basal_rna_fractions())
+        are applied:
+                - rRNA TUs contribute only the mass of their mature rRNA cistrons
+                  (rna_data["rRNA_mw"]); spacers are not counted.
+                - tRNAs contribute the mass of their mature tRNA cistrons
+                  (rna_data["tRNA_mw"]), including tRNAs embedded in rRNA
+                  operons, which are counted as tRNA mass.
+                - mRNA TUs (including mRNA-miscRNA hybrids) contribute their full
+                  TU mass (rna_data["mw"]), including UTRs and intergenic regions.
+                - miscRNA-only TUs are not part of any subgroup.
+
+        Args:
+                rna_counts (ndarray[float]): counts or relative expression of
+                        each transcription unit (same order as rna_data)
+
+        Returns:
+                dict[str, float with mass / mol units]: mass of each subgroup
+                (per mole of the input counts)
+        """
+        is_rRNA = self.rna_data["is_rRNA"]
+        is_tRNA = self.rna_data["is_tRNA"]
+        is_mRNA = self.rna_data["is_mRNA"]
+        rRNA_mw = self.rna_data["rRNA_mw"]
+        tRNA_mw = self.rna_data["tRNA_mw"]
+        mw = self.rna_data["mw"]
+
+        return {
+            "rRNA": units.dot(rna_counts[is_rRNA], rRNA_mw[is_rRNA]),
+            "tRNA": units.dot(rna_counts[is_tRNA], tRNA_mw[is_tRNA])
+            + units.dot(rna_counts[is_rRNA], tRNA_mw[is_rRNA]),
+            "mRNA": units.dot(rna_counts[is_mRNA], mw[is_mRNA]),
+        }
 
     def set_ppgpp_expression(self, sim_data):
         """
