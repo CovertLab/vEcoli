@@ -65,8 +65,7 @@
         "basal_expression_condition": "M9 Glucose minus AAs",
         "rnaseq_fill_missing_genes_from_ref": true,
         "tf_fc_placement": "legacy",
-        "ppgpp_baseline_correction": false,
-        "forward_ligand_fit": false,
+        "ppgpp_baseline_correction": true,
         "ligand_kd_reg_coeff": 0.05,
         "refresh_promoter_bound": false
     },

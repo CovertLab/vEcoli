@@ -95,8 +95,6 @@ def fitSimData_1(raw_data, **kwargs):
             ppgpp_baseline_correction (bool) - if True, fit alpha and r to the
                     synthesis probabilities including the runtime ppGpp baseline of
                     each condition relative to basal (targets are unchanged)
-            forward_ligand_fit (bool) - if True, fit ligand Kd of eligible
-                    one-component TFs through the forward binding equilibrium
             ligand_kd_reg_coeff (float) - weight of the penalty keeping the
                     fitted Kd near its input value (with forward_ligand_fit)
             refresh_promoter_bound (bool) - if True, recompute stored promoter
