@@ -92,7 +92,7 @@ def fitSimData_1(raw_data, **kwargs):
                     defined in configs/default.json)
             tf_fc_placement (str) - "legacy" (default) or "nutrient"; placement
                     of TF fold changes around basal expression
-            ppgpp_baseline_correction (bool) - if True, fit alpha and r to the
+            ppgpp_baseline_correction (bool) - if True (default), fit alpha and r to the
                     synthesis probabilities including the runtime ppGpp baseline of
                     each condition relative to basal (targets are unchanged)
             ligand_kd_reg_coeff (float) - weight of the penalty keeping the
@@ -368,7 +368,7 @@ def promoter_binding(sim_data, cell_specs, **kwargs):
     fitPromoterBoundProbability(
         sim_data,
         cell_specs,
-        ppgpp_baseline_correction=kwargs.get("ppgpp_baseline_correction", False),
+        ppgpp_baseline_correction=kwargs.get("ppgpp_baseline_correction", True),
     )
 
     return sim_data, cell_specs
@@ -3000,7 +3000,7 @@ def ppgpp_baseline_ratio(sim_data, cell_specs, kInfo):
     return g
 
 
-def fitPromoterBoundProbability(sim_data, cell_specs, ppgpp_baseline_correction=False):
+def fitPromoterBoundProbability(sim_data, cell_specs, ppgpp_baseline_correction=True):
     r"""
     Calculates the probabilities (P) that each transcription factor will bind
     to its target RNA. This function initially calculates these probabilities
