@@ -1,7 +1,7 @@
 {
     "inherit_from": ["metabolism_redux.json"],
 
-    "experiment_id": "cra11",
+    "experiment_id": "cra12",
     "suffix_time": false,
     "parca_options": {
         "cpus": 8,

@@ -3847,6 +3847,11 @@ def fitLigandConcentrations(sim_data, cell_specs):
     cellDensity = sim_data.constants.cell_density
     pPromoterBound = sim_data.pPromoterBound
 
+    # TF-limiting factor L of each condition, as used by the P-step
+    # (P = L * f, with f the ligand-dependent fraction of active TF)
+    tf_limits = {}
+    calculatePromoterBoundProbability(sim_data, cell_specs, tf_limits)
+
     for tf in sorted(sim_data.tf_to_active_inactive_conditions):
         # Skip TFs that are not 1CS or are linked to genotypic perturbations
         if sim_data.process.transcription_regulation.tf_to_tf_type[tf] != "1CS":
@@ -3914,8 +3919,11 @@ def fitLigandConcentrations(sim_data, cell_specs):
         # Update kd with fitted values of P and the bulk average concentrations
         # of the metabolite, and use this fitted kd to recalculate the set
         # amounts of the metabolite in metabolism
+        # P = L * f, so the ligand-dependent fraction f is P / L
         p_active = pPromoterBound[activeKey][tf]
         p_inactive = pPromoterBound[inactiveKey][tf]
+        l_active = tf_limits[activeKey][tf]
+        l_inactive = tf_limits[inactiveKey][tf]
 
         if negativeSignal:
             if p_inactive == 0:
@@ -3923,24 +3931,26 @@ def fitLigandConcentrations(sim_data, cell_specs):
                     "Inf ligand concentration from p_inactive = 0."
                     " Check results from fitPromoterBoundProbability and Kd values."
                 )
-            if 1 - p_active < 1e-9:
+            if l_active - p_active < 1e-9:
                 kdNew = kd  # Concentration of metabolite-bound TF is negligible
             else:
                 kdNew = (
-                    (activeSignalConc**metaboliteCoeff) * p_active / (1 - p_active)
+                    (activeSignalConc**metaboliteCoeff)
+                    * p_active
+                    / (l_active - p_active)
                 ) ** (1 / metaboliteCoeff)
 
             # Reset metabolite concentration with fitted P and kd
             sim_data.process.metabolism.concentration_updates.molecule_set_amounts[
                 metabolite
-            ] = (kdNew**metaboliteCoeff * (1 - p_inactive) / p_inactive) ** (
+            ] = (kdNew**metaboliteCoeff * (l_inactive - p_inactive) / p_inactive) ** (
                 1.0 / metaboliteCoeff
             ) * (units.mol / units.L)
 
         else:
-            if p_active == 1:
+            if p_active >= l_active:
                 raise ValueError(
-                    "Inf ligand concentration from p_active = 1."
+                    "Inf ligand concentration from p_active = L."
                     " Check results from fitPromoterBoundProbability and Kd values."
                 )
             if p_inactive < 1e-9:
@@ -3948,14 +3958,14 @@ def fitLigandConcentrations(sim_data, cell_specs):
             else:
                 kdNew = (
                     (inactiveSignalConc**metaboliteCoeff)
-                    * (1 - p_inactive)
+                    * (l_inactive - p_inactive)
                     / p_inactive
                 ) ** (1 / metaboliteCoeff)
 
             # Reset metabolite concentration with fitted P and kd
             sim_data.process.metabolism.concentration_updates.molecule_set_amounts[
                 metabolite
-            ] = (kdNew**metaboliteCoeff * p_active / (1 - p_active)) ** (
+            ] = (kdNew**metaboliteCoeff * p_active / (l_active - p_active)) ** (
                 1.0 / metaboliteCoeff
             ) * (units.mol / units.L)
 
