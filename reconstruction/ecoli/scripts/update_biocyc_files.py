@@ -1,20 +1,36 @@
 #! /usr/bin/env python
 
 """
-Pulls the lastest versions of the raw data files that are sourced from
+Pulls the latest versions of the raw data files that are sourced from
 BioCyc/EcoCyc from their webservices server and updates the local versions of
 the files under reconstruction/ecoli/flat.
+
+BioCyc web services require an authenticated session with a BioCyc account.
+Credentials are read from environment variables so that they never need to be
+written into this file:
+
+    BIOCYC_EMAIL / BIOCYC_PASSWORD
+        BioCyc account used to log in to websvc.biocyc.org (default server).
+    BIOCYC_PREVIEW_USER / BIOCYC_PREVIEW_PASSWORD
+        HTTP basic auth credentials for the SRI preview server (--preview).
+
+See doc/ecocyc.rst for the full update procedure.
 """
 
 import argparse
 import os
-import requests  # type: ignore[import-untyped]
+import re
+import sys
 import time
+
+import requests  # type: ignore[import-untyped]
 
 from wholecell.utils.filepath import ROOT_PATH
 
-BASE_API_URL = "https://websvc.biocyc.org/wc-get?type="
-BASE_API_URL_PREVIEW = "https://brg-preview.ai.sri.com/wc-get?type="
+BASE_URL = "https://websvc.biocyc.org"
+BASE_URL_PREVIEW = "https://brg-preview.ai.sri.com"
+LOGIN_PATH = "/credentials/login/"
+FILE_PATH = "/wc-get?type="
 BIOCYC_FILE_IDS = [
     "complexation_reactions",
     "dna_sites",
@@ -28,34 +44,76 @@ BIOCYC_FILE_IDS = [
     "trna_charging_reactions",
 ]
 FLAT_DIR = os.path.join(ROOT_PATH, "reconstruction", "ecoli", "flat")
-OK_STATUS_CODE = 200
+REQUEST_TIMEOUT = 300  # seconds; metabolic_reactions can take a while
+VERSION_PATTERN = re.compile(r"^# Version: (.+)$", re.MULTILINE)
 
 
-def update_biocyc_files(preview=False):
-    file_id_to_text = {}
+def get_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        sys.exit(f"Environment variable {name} must be set (see doc/ecocyc.rst).")
+    return value
 
+
+def make_session(preview: bool) -> requests.Session:
+    """Creates a requests session authenticated for the chosen server."""
+    session = requests.Session()
     if preview:
-        base_url = BASE_API_URL_PREVIEW
+        session.auth = (
+            get_env("BIOCYC_PREVIEW_USER"),
+            get_env("BIOCYC_PREVIEW_PASSWORD"),
+        )
     else:
-        base_url = BASE_API_URL
-
-    # Get files from BioCyc webservices
-    for file_id in BIOCYC_FILE_IDS:
-        if preview:
-            response = requests.get(
-                base_url + file_id, auth=("<USERNAME>", "<PASSWORD>")
-            )  # TODO: fill this in when running script, do not commit to GitHub
-        else:
-            response = requests.get(base_url + file_id)
+        response = session.post(
+            BASE_URL + LOGIN_PATH,
+            data={
+                "email": get_env("BIOCYC_EMAIL"),
+                "password": get_env("BIOCYC_PASSWORD"),
+            },
+            timeout=REQUEST_TIMEOUT,
+        )
         response.raise_for_status()
+    return session
 
+
+def validate(file_id: str, text: str) -> str:
+    """
+    Checks that a download is an EcoCyc flat file rather than, e.g., an HTML
+    login or bot-check page, and returns its EcoCyc version.
+    """
+    if "# Database: EcoCyc" not in text[:1000]:
+        snippet = text[:300].replace("\n", " ")
+        raise ValueError(
+            f"Response for {file_id} is not an EcoCyc flat file. This usually"
+            f" means the request was not authenticated. Start of response: {snippet}"
+        )
+    match = VERSION_PATTERN.search(text[:1000])
+    return match.group(1).strip() if match else "unknown"
+
+
+def update_biocyc_files(preview: bool = False) -> None:
+    base_url = BASE_URL_PREVIEW if preview else BASE_URL
+    session = make_session(preview)
+
+    # Download and validate every file before writing any of them so that a
+    # failure part way through never leaves the flat files in a mixed state.
+    file_id_to_text = {}
+    versions = set()
+    for file_id in BIOCYC_FILE_IDS:
+        print(f"Downloading {file_id}...")
+        response = session.get(base_url + FILE_PATH + file_id, timeout=REQUEST_TIMEOUT)
+        response.raise_for_status()
+        versions.add(validate(file_id, response.text))
         file_id_to_text[file_id] = response.text
         time.sleep(1)
 
-    # Write each file to FLAT_DIR
+    if len(versions) > 1:
+        raise ValueError(f"Downloaded files span multiple EcoCyc versions: {versions}")
+
     for file_id, text in file_id_to_text.items():
         with open(os.path.join(FLAT_DIR, file_id + ".tsv"), "w") as f:
             f.write(text)
+    print(f"Updated {len(file_id_to_text)} files to EcoCyc {versions.pop()}.")
 
 
 def parse_args():
@@ -66,8 +124,8 @@ def parse_args():
         argparse.Namespace object: parsed arguments and values
     """
     parser = argparse.ArgumentParser(
-        description="Script to import latest"
-        "versions of EcoCyc-sourced flat files from EcoCyc servers"
+        description="Script to import latest versions of EcoCyc-sourced flat"
+        " files from EcoCyc servers"
     )
 
     parser.add_argument(
