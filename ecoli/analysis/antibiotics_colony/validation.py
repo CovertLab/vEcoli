@@ -303,7 +303,7 @@ def plot_protein_synth_inhib(
     sampled_time = sampled_time.sort_values("Time")
 
     grouped_agents = sampled_time.groupby(["Condition", "Seed", "Agent ID"])
-    normed_data: dict[str, Any] = {
+    normed_dict: dict[str, Any] = {
         "Condition": [],
         "Normed delta": [],
         "Tetracycline": [],
@@ -318,12 +318,12 @@ def plot_protein_synth_inhib(
             / agent_data.loc[:, "Total ribosomes"]
             / agent_data.loc[:, "Total mRNA"]
         )
-        normed_data["Condition"].append(condition)
-        normed_data["Normed delta"].append(normed_deltas.mean())
-        normed_data["Tetracycline"].append(
+        normed_dict["Condition"].append(condition)
+        normed_dict["Normed delta"].append(normed_deltas.mean())
+        normed_dict["Tetracycline"].append(
             agent_data.loc[:, "Cytoplasmic tetracycline"].mean()
         )
-    normed_data = pd.DataFrame(normed_data)
+    normed_data = pd.DataFrame(normed_dict)
     normed_data = normed_data.groupby(["Condition"]).mean()
     control = normed_data.index[normed_data["Tetracycline"] == 0]
     normed_data["Percent inhibition"] = (

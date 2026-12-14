@@ -51,9 +51,8 @@ def main():
     # Use fold change from exposure to 1.5 mg/L tetracycline
     tet_FC = pd.read_table("data/marA_binding/tet_FC.tsv")
     tet_FC = tet_FC.loc[:, ["Gene Name ", "1.5 mg/L tet."]]
-    tet_FC.rename(
+    tet_FC = tet_FC.rename(
         columns={"Gene Name ": "Gene name", "1.5 mg/L tet.": "Fold change"},
-        inplace=True,
     )
     de_genes = tet_FC.sort_values(by="Fold change", ascending=False, ignore_index=True)
     de_genes = de_genes.merge(rnas, left_on="Gene name", right_on="synonyms")
@@ -85,7 +84,11 @@ def main():
                 curr_stoich = stoich.iloc[i, :]
                 product = curr_stoich.loc[curr_stoich > 0]
                 add_monomers_used.append(
-                    int(curr_stoich[complex_name] * np.abs(monomers_used) / product[0])
+                    int(
+                        curr_stoich[complex_name]
+                        * np.abs(monomers_used)
+                        / product.iloc[0]
+                    )
                 )
                 add_complex_names.append(product.index.array[0])
 

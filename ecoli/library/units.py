@@ -36,7 +36,7 @@ def remove_units(
     """
     expected_units_tree = expected_units_tree or {}
     converted_state = {}
-    saved_units = {}
+    saved_units: dict[str, Any] = {}
     for key, value in quantity_tree.items():
         if isinstance(value, dict):
             value_no_units, new_saved_units = remove_units(

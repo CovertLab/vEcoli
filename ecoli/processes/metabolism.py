@@ -747,10 +747,10 @@ class Metabolism(Step):
         # First time step of a simulation so set target to current counts to
         # prevent concentration jumps between generations
         else:
-            for aa, counts in amino_acid_counts.items():
+            for aa, aa_count in amino_acid_counts.items():
                 if aa in self.aa_targets_not_updated:
                     continue
-                self.aa_targets[aa] = float(counts)
+                self.aa_targets[aa] = float(aa_count)
 
         conc_updates = {
             aa: counts * counts_to_molar for aa, counts in self.aa_targets.items()

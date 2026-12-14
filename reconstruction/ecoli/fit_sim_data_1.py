@@ -52,7 +52,7 @@ VOLUME_UNITS = units.L
 MASS_UNITS = units.g
 TIME_UNITS = units.s
 
-functions_run = []
+functions_run: list[str] = []
 
 
 def fitSimData_1(raw_data, **kwargs):

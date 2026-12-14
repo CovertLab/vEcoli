@@ -232,7 +232,7 @@ def counts(states: np.ndarray, idx: int | np.ndarray) -> np.ndarray:
     Returns:
         Counts of molecules at specified indices (copy so can be safely mutated)
     """
-    if len(states.dtype) > 1:
+    if len(states.dtype.names or ()) > 1:
         return states["count"][idx]
     # evolve_state reads from ('allocate', process_name, 'bulk')
     # which is a simple Numpy array (not structured)
@@ -269,7 +269,7 @@ class get_unique_fields(Serializer):
             because the Parquet emitter cannot serialize raw N-D arrays.
         """
         serialized: dict[str, Any] = {}
-        for field in unique.dtype.names:
+        for field in unique.dtype.names or ():
             value = unique[field]
             if value.ndim > 1:
                 # e.g. promoter ``bound_TF`` has shape (n_molecules, n_TFs).
@@ -825,7 +825,7 @@ def divide_by_domain(
     # Some chromosome domains may be left behind because
     # they no longer exist after chromosome division. Skip
     # this assert when checking division of domains
-    if "child_domains" not in values.dtype.names:
+    if "child_domains" not in (values.dtype.names or ()):
         assert d1_bool.sum() + d2_bool.sum() == len(values)
     return values[d1_bool], values[d2_bool]
 

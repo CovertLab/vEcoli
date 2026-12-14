@@ -313,11 +313,11 @@ def ndlist_to_ndarray(s) -> np.ndarray:
     while inner_s.dtype.is_nested() and len(inner_s) > 0:
         inner_s = inner_s[0]
         dimensions.append(len(inner_s))
-    inner_s = inner_s.dtype
-    while inner_s.is_nested():
-        inner_s = inner_s.inner  # type: ignore[attr-defined]
+    inner_dtype: pl.DataType = inner_s.dtype
+    while inner_dtype.is_nested():
+        inner_dtype = inner_dtype.inner  # type: ignore[attr-defined]
         dimensions.append(0)
-    return pl.Series(s, dtype=pl.Array(inner_s, tuple(dimensions))).to_numpy()
+    return pl.Series(s, dtype=pl.Array(inner_dtype, tuple(dimensions))).to_numpy()
 
 
 def ndidx_to_duckdb_expr(
@@ -953,7 +953,7 @@ class ParquetEmitter(Emitter):
             )
             try:
                 self.filesystem.delete(os.path.dirname(success_file), recursive=True)
-            except (FileNotFoundError, OSError):
+            except FileNotFoundError, OSError:
                 pass
             self.filesystem.makedirs(os.path.dirname(success_file))
             pl.DataFrame({"success": [True]}).write_parquet(
@@ -1033,7 +1033,7 @@ class ParquetEmitter(Emitter):
             # create new folder for config / simulation output
             try:
                 self.filesystem.delete(os.path.dirname(outfile), recursive=True)
-            except (FileNotFoundError, OSError):
+            except FileNotFoundError, OSError:
                 pass
             self.filesystem.makedirs(os.path.dirname(outfile))
             self.last_batch_future = self.executor.submit(
@@ -1049,7 +1049,7 @@ class ParquetEmitter(Emitter):
             )
             try:
                 self.filesystem.delete(history_outdir, recursive=True)
-            except (FileNotFoundError, OSError):
+            except FileNotFoundError, OSError:
                 pass
             self.filesystem.makedirs(history_outdir)
             return
