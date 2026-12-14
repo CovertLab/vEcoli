@@ -110,7 +110,7 @@ def test_add_timeline():
         TEST_FILE,
         {
             "C6[p]": ("bulk", "C6[p]"),
-            "CPLX0-7717[p]": ("bulk", "CPLX0-7717[p]"),
+            "CPLX0-7717[i]": ("bulk", "CPLX0-7717[i]"),
             "CPLX0-3951[i]": ("bulk", "CPLX0-3951[i]"),
         },
     )
