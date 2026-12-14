@@ -8,7 +8,10 @@ Updates the version of uv used everywhere in the repository:
   ``runscripts/container/Singularity`` (``ghcr.io/astral-sh/uv:<version>-debian-slim``)
 
 Optionally also pins a new Python version in ``pyproject.toml`` and
-regenerates ``uv.lock`` with the new uv.
+regenerates ``uv.lock`` with the new uv. When regenerating the lock, package
+versions uploaded in the last ``--package-min-age-days`` days (default 7) are
+excluded through uv's ``--exclude-newer``, mirroring the age gate used to pick
+the uv version.
 
 Only the Python standard library is required (``certifi`` is used for HTTPS
 certificates when installed, as it is in the project environment). The image
@@ -22,6 +25,12 @@ Examples::
 
     # A specific uv version, newest Python 3.14 patch, and re-lock
     uv run runscripts/update_uv.py --uv 0.13.15 --python latest --lock
+
+    # Upgrade all packages, but only to versions at least 14 days old
+    uv run runscripts/update_uv.py --upgrade --package-min-age-days 14
+
+    # Upgrade all packages to their newest versions (no age gate)
+    uv run runscripts/update_uv.py --upgrade --package-min-age-days 0
 
     # Show what would change without writing anything
     uv run runscripts/update_uv.py --dry-run
@@ -155,6 +164,14 @@ def latest_python_patch(uv_version: str, minor: str) -> str:
     return max(versions, key=lambda v: tuple(int(p) for p in v.split(".")))
 
 
+def exclude_newer_cutoff(min_age_days: int) -> str:
+    """UTC timestamp (RFC 3339) for uv's --exclude-newer, min_age_days ago."""
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        days=min_age_days
+    )
+    return cutoff.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def update_file(path: str, new_text: str, dry_run: bool) -> bool:
     with open(path) as f:
         old_text = f.read()
@@ -194,6 +211,14 @@ def main():
         "--upgrade",
         action="store_true",
         help="Regenerate uv.lock and upgrade all packages (implies --lock).",
+    )
+    parser.add_argument(
+        "--package-min-age-days",
+        type=int,
+        default=7,
+        help="When regenerating uv.lock, exclude package versions uploaded in"
+        " the last N days via uv's --exclude-newer (default: 7). Use 0 to"
+        " allow the newest versions.",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print changes without writing."
@@ -251,12 +276,32 @@ def main():
     if not changed:
         print("Everything already uses these versions.")
 
-    if (args.lock or args.upgrade) and not args.dry_run:
+    if args.package_min_age_days < 0:
+        sys.exit("--package-min-age-days must be >= 0")
+    if args.lock or args.upgrade:
         command = ["uvx", "--from", f"uv=={version}", "uv", "lock"]
         if args.upgrade:
             command.append("--upgrade")
-        print("Running " + " ".join(command))
-        subprocess.run(command, cwd=ROOT, check=True)
+        if args.package_min_age_days > 0:
+            # Recorded in uv.lock under [options]. A later plain `uv lock`
+            # drops the cutoff but keeps the locked versions.
+            command += [
+                "--exclude-newer",
+                exclude_newer_cutoff(args.package_min_age_days),
+            ]
+        if args.dry_run:
+            if PYPROJECT in changed:
+                print(
+                    "Skipping lock preview: it would not reflect the pending"
+                    " requires-python change."
+                )
+            else:
+                command.append("--dry-run")
+                print("Previewing " + " ".join(command), flush=True)
+                subprocess.run(command, cwd=ROOT, check=True)
+        else:
+            print("Running " + " ".join(command), flush=True)
+            subprocess.run(command, cwd=ROOT, check=True)
 
     print(f"\nRemember to update your local uv to match CI: uv self update {version}")
 
