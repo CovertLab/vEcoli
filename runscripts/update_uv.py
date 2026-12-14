@@ -67,11 +67,11 @@ MANIFEST_ACCEPT = (
 )
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
-# `version: "x.y.z"` lines that follow an astral-sh/setup-uv step
-SETUP_UV_RE = re.compile(
-    r"(uses:\s*astral-sh/setup-uv@\S+\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*)"
-    r"\"(\d+\.\d+\.\d+)\""
-)
+# Matched line by line (see set_setup_uv_version) to keep the patterns
+# linear-time: a single multiline regex here is prone to catastrophic
+# backtracking
+SETUP_UV_USES_RE = re.compile(r"^([ \t]*)(?:- )?uses:[ \t]*astral-sh/setup-uv@")
+SETUP_UV_VERSION_RE = re.compile(r'^([ \t]+version:[ \t]*)"\d+\.\d+\.\d+"')
 IMAGE_RE = re.compile(r"(ghcr\.io/astral-sh/uv)(?:@sha256:[0-9a-f]{64}|:\S+)")
 REQUIRES_PYTHON_RE = re.compile(r'^requires-python = "==([\d.]+)"$', re.MULTILINE)
 
@@ -172,6 +172,26 @@ def exclude_newer_cutoff(min_age_days: int) -> str:
     return cutoff.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def set_setup_uv_version(text: str, version: str) -> str:
+    """Set the ``version`` input of every astral-sh/setup-uv step."""
+    lines = text.splitlines(keepends=True)
+    step_indent = None  # Indent of the current setup-uv `uses:` key
+    for i, line in enumerate(lines):
+        if m := SETUP_UV_USES_RE.match(line):
+            step_indent = len(m.group(1))
+            continue
+        if step_indent is None or not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent < step_indent or line.lstrip().startswith("- "):
+            # Left the setup-uv step without finding a version input
+            step_indent = None
+        elif m := SETUP_UV_VERSION_RE.match(line):
+            lines[i] = f'{m.group(1)}"{version}"{line[m.end() :]}'
+            step_indent = None
+    return "".join(lines)
+
+
 def update_file(path: str, new_text: str, dry_run: bool) -> bool:
     with open(path) as f:
         old_text = f.read()
@@ -238,7 +258,7 @@ def main():
         path = os.path.join(WORKFLOWS_DIR, name)
         with open(path) as f:
             text = f.read()
-        new_text = SETUP_UV_RE.sub(lambda m: f'{m.group(1)}"{version}"', text)
+        new_text = set_setup_uv_version(text, version)
         if update_file(path, new_text, args.dry_run):
             changed.append(path)
 
