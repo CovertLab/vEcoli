@@ -43,6 +43,7 @@ class LoadSimData:
         condition: str = "basal",
         trna_charging: bool = True,
         ppgpp_regulation: bool = True,
+        condition_synth_prob: bool = False,
         mar_regulon: bool = False,
         process_configs: Optional[dict[str, Any]] = None,
         amp_lysis: bool = False,
@@ -87,6 +88,10 @@ class LoadSimData:
                 in :py:class:`~ecoli.processes.polypeptide_elongation.PolypeptideElongation`
             ppgpp_regulation: Enable growth rate control using ppGpp in
                 polypeptide elongation and transcript initiation
+            condition_synth_prob: In transcript initiation, use the synthesis
+                probabilities fit for the current media in the ParCa from
+                expression data and doubling time, without transcription
+                factor effects. Requires ``ppgpp_regulation`` to be False.
             mar_regulon: Enable tetracycline-related transcriptional regulation
                 of antibiotic resistance genes by the mar operon
             process_configs: Mapping of process names to config dictionaries,
@@ -166,6 +171,9 @@ class LoadSimData:
 
         self.trna_charging = trna_charging
         self.ppgpp_regulation = ppgpp_regulation
+        self.condition_synth_prob = condition_synth_prob
+        if condition_synth_prob and ppgpp_regulation:
+            raise ValueError("condition_synth_prob requires ppgpp_regulation=False.")
         self.initial_state_gaussian = initial_state_gaussian
         self.superhelical_density = superhelical_density
         self.mechanistic_replisome = mechanistic_replisome
@@ -741,6 +749,39 @@ class LoadSimData:
 
         return tf_binding_config
 
+    def _per_copy_synth_prob_by_media(self):
+        """
+        Per-gene-copy synthesis probabilities for each modeled condition, keyed
+        by media ID, from the ParCa's data-derived condition fits
+        (``condition_data_synth_prob``). Per-TU probabilities are divided by
+        the average gene copy number at the condition's doubling time, since
+        transcript initiation applies them to each promoter copy.
+
+        Returns:
+            dict {media ID (str): ndarray[float]}
+        """
+        transcription = self.sim_data.process.transcription
+        if not hasattr(transcription, "condition_data_synth_prob"):
+            raise ValueError(
+                "condition_synth_prob needs sim_data from a ParCa that saves "
+                "condition_data_synth_prob."
+            )
+        n_basal = len(self.sim_data.process.transcription_regulation.basal_prob)
+        coords = transcription.rna_data["replication_coordinate"]
+        out = {}
+        for condition, prob in transcription.condition_data_synth_prob.items():
+            tau = self.sim_data.condition_to_doubling_time[condition].asNumber(
+                units.min
+            )
+            per_copy = np.zeros(n_basal)
+            per_copy[: len(prob)] = (
+                prob
+                / self.sim_data.process.replication.get_average_copy_number(tau, coords)
+            )
+            per_copy /= per_copy.sum()
+            out[self.sim_data.conditions[condition]["nutrients"]] = per_copy
+        return out
+
     def get_transcript_initiation_config(self, time_step=1):
         transcript_initiation_config = {
             "time_step": time_step,
@@ -791,6 +832,12 @@ class LoadSimData:
             "synth_prob": self.sim_data.process.transcription.synth_prob_from_ppgpp,
             "copy_number": self.sim_data.process.replication.get_average_copy_number,
             "ppgpp_regulation": self.ppgpp_regulation,
+            "condition_synth_prob": self.condition_synth_prob,
+            "synth_prob_by_media": (
+                self._per_copy_synth_prob_by_media()
+                if self.condition_synth_prob
+                else {}
+            ),
             "get_rnap_active_fraction_from_ppGpp": self.sim_data.process.transcription.get_rnap_active_fraction_from_ppGpp,
             # attenuation
             "trna_attenuation": self.trna_attenuation,

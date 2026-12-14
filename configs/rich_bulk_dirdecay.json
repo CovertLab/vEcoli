@@ -1,0 +1,7 @@
+{
+  "inherit_from": ["rich_bulk.json"],
+  "experiment_id": "rich_bulk_dirdecay",
+  "generations": 8,
+  "directional_mrna_decay": true,
+  "keep_mrnas_with_active_ribosomes": true
+}

@@ -135,6 +135,12 @@ class TranscriptInitiation(PartitionedProcess):
       Takes expected doubling time in minutes and chromosome coordinates of genes,
       returns average copy number of each gene expected at doubling time
     - **ppgpp_regulation** (``bool``): Whether to include model of ppGpp regulation
+    - **condition_synth_prob** (``bool``): If True (requires ppgpp_regulation
+      False), use the per-copy synthesis probabilities in ``synth_prob_by_media``
+      for the current media as the basal probabilities and skip transcription
+      factor effects
+    - **synth_prob_by_media** (``dict``): Media ID to per-gene-copy synthesis
+      probabilities fit in the ParCa from expression data and doubling time
     - **get_rnap_active_fraction_from_ppGpp** (``Callable[[Unum], float]``):
       Returns elongation rate for a given ppGpp concentration
     - **seed** (``int``): random seed to initialize PRNG
@@ -176,6 +182,8 @@ class TranscriptInitiation(PartitionedProcess):
         "synth_prob": lambda concentration, copy: 0.0,
         "copy_number": lambda x: x,
         "ppgpp_regulation": False,
+        "condition_synth_prob": False,
+        "synth_prob_by_media": {},
         # attenuation
         "trna_attenuation": False,
         "attenuated_rna_indices": np.array([]),
@@ -272,6 +280,8 @@ class TranscriptInitiation(PartitionedProcess):
         self.synth_prob = self.parameters["synth_prob"]
         self.copy_number = self.parameters["copy_number"]
         self.ppgpp_regulation = self.parameters["ppgpp_regulation"]
+        self.condition_synth_prob = self.parameters["condition_synth_prob"]
+        self.synth_prob_by_media = self.parameters["synth_prob_by_media"]
         self.get_rnap_active_fraction_from_ppGpp = self.parameters[
             "get_rnap_active_fraction_from_ppGpp"
         ]
@@ -361,6 +371,12 @@ class TranscriptInitiation(PartitionedProcess):
                 # without basal prob. For other TUs, it is relative to basal
                 # prob, so a scale of 1 would overexpress them.
                 ppgpp_scale[(ppgpp_scale == 0) & self.no_basal_prob[TU_index]] = 1
+            elif self.condition_synth_prob:
+                # Data-derived probabilities for the current media; transcription
+                # factor effects are not applied
+                basal_prob = self.synth_prob_by_media[current_media_id]
+                self.fracActiveRnap = self.fracActiveRnapDict[current_media_id]
+                ppgpp_scale = 0
             else:
                 basal_prob = self.basal_prob
                 self.fracActiveRnap = self.fracActiveRnapDict[current_media_id]

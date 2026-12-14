@@ -67,6 +67,7 @@ def run_parca(config):
         rnaseq_basal_dataset_id=config["rnaseq_basal_dataset_id"],
         basal_expression_condition=config["basal_expression_condition"],
         rnaseq_fill_missing_genes_from_ref=config["rnaseq_fill_missing_genes_from_ref"],
+        condition_rnaseq_dataset_ids=config.get("condition_rnaseq_dataset_ids"),
     )
     print(f"{time.ctime()}: Saving sim_data")
     # Serialize to bytes first so we can compute hash

@@ -1432,6 +1432,12 @@ def main():
         parsed_sim_data_path = parse.urlparse(config["sim_data_path"])
         if parsed_sim_data_path.scheme == "":
             config["sim_data_path"] = os.path.abspath(config["sim_data_path"])
+    # The ParCa runs inside a Nextflow work directory, so a relative RNA-seq
+    # manifest path must be made absolute here, like sim_data_path above
+    parca_options = config.get("parca_options", {})
+    manifest_path = parca_options.get("rnaseq_manifest_path")
+    if manifest_path is not None and parse.urlparse(manifest_path).scheme == "":
+        parca_options["rnaseq_manifest_path"] = os.path.abspath(manifest_path)
     filesystem, outdir = parse_uri(out_uri)
     outdir = os.path.join(outdir, experiment_id, "nextflow")
     exp_outdir = os.path.dirname(outdir)

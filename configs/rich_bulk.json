@@ -1,0 +1,24 @@
+{
+  "inherit_from": ["test_installation.json"],
+  "experiment_id": "rich_bulk",
+  "parca_options": {
+    "rnaseq_manifest_path": "reconstruction/ecoli/experimental_data/rnaseq/manifest.tsv",
+    "rnaseq_basal_dataset_id": "ref_0001",
+    "condition_rnaseq_dataset_ids": {"with_aa": "ref_0002"}
+  },
+  "sim_data_path": null,
+  "condition": null,
+  "skip_baseline": true,
+  "variants": {
+    "condition": {"condition": {"value": ["basal", "with_aa"]}}
+  },
+  "n_init_sims": 3,
+  "generations": 6,
+  "ppgpp_regulation": false,
+  "trna_charging": false,
+  "condition_synth_prob": true,
+  "analysis_options": {
+    "single": {"mass_fraction_summary": {}},
+    "multiseed": {"doubling_time_trajectories": {"skip_n_gens": 1}}
+  }
+}

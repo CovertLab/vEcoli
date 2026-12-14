@@ -208,6 +208,11 @@ def initialize(sim_data, cell_specs, raw_data=None, **kwargs):
             "rnaseq_fill_missing_genes_from_ref", True
         ),
     )
+    # Conditions whose expression comes from their own RNA-seq dataset
+    # instead of transcription factor fold changes
+    sim_data.condition_rnaseq_dataset_ids = dict(
+        kwargs.get("condition_rnaseq_dataset_ids") or {}
+    )
 
     return sim_data, cell_specs
 
@@ -330,6 +335,16 @@ def tf_condition_specs(
         disable_ribosome_capacity_fitting,
         disable_rnapoly_capacity_fitting,
     )
+
+    # Keep the synthesis probabilities of each modeled condition as fit from
+    # expression data and growth rate, before promoter fitting replaces the
+    # values of transcription factor targets with what the TF model can
+    # reproduce. Used by the condition_synth_prob simulation option.
+    sim_data.process.transcription.condition_data_synth_prob = {
+        condition: cell_specs[condition]["synthProb"].copy()
+        for condition in sim_data.condition_active_tfs
+        if condition in cell_specs
+    }
 
     return sim_data, cell_specs
 
@@ -878,15 +893,23 @@ def buildCombinedConditionCellSpecifications(
         if conditionKey == "basal":
             continue
 
-        # Get expression from fold changes for each TF in the given condition
-        fcData = {}
         conditionValue = sim_data.conditions[conditionKey]
-        for tf in sim_data.condition_active_tfs[conditionKey]:
-            for gene, fc in sim_data.tf_to_fold_change[tf].items():
-                fcData[gene] = fcData.get(gene, 1) * fc
-        for tf in sim_data.condition_inactive_tfs[conditionKey]:
-            for gene, fc in sim_data.tf_to_fold_change[tf].items():
-                fcData[gene] = fcData.get(gene, 1) / fc
+        condition_rnaseq_ids = getattr(sim_data, "condition_rnaseq_dataset_ids", {})
+        if conditionKey in condition_rnaseq_ids:
+            # Get expression from measured fold changes between a condition
+            # RNA-seq dataset and the basal RNA-seq dataset
+            fcData = rnaseqConditionFoldChanges(
+                sim_data, condition_rnaseq_ids[conditionKey]
+            )
+        else:
+            # Get expression from fold changes for each TF in the given condition
+            fcData = {}
+            for tf in sim_data.condition_active_tfs[conditionKey]:
+                for gene, fc in sim_data.tf_to_fold_change[tf].items():
+                    fcData[gene] = fcData.get(gene, 1) * fc
+            for tf in sim_data.condition_inactive_tfs[conditionKey]:
+                for gene, fc in sim_data.tf_to_fold_change[tf].items():
+                    fcData[gene] = fcData.get(gene, 1) / fc
 
         expression, cistron_expression = expressionFromConditionAndFoldChange(
             sim_data.process.transcription,
@@ -2814,6 +2837,65 @@ def netLossRateFromDilutionAndDegradationRNALinear(
     """
 
     return (np.log(2) / doublingTime + degradationRates) * rnaCounts
+
+
+RNASEQ_FC_PSEUDOCOUNT_TPM = 1.0
+
+
+def rnaseqConditionFoldChanges(sim_data, dataset_id):
+    """
+    Calculates fold changes in expression for every mRNA cistron from a
+    condition RNA-seq dataset relative to the basal RNA-seq dataset.
+
+    Fold changes are (condition TPM + 1) / (basal TPM + 1) for mRNA cistrons
+    covered by both datasets. They are rescaled so that the total mRNA share of
+    basal cistron expression is unchanged, which leaves the expression of
+    rRNAs, tRNAs and other non-coding RNAs to the rest of the fitting
+    (``expressionConverge``).
+
+    Args:
+        sim_data: SimulationDataEcoli with ``rnaseq_manifest_path`` and
+            ``rnaseq_basal_dataset_id`` set
+        dataset_id (str): manifest dataset_id of the condition transcriptome
+
+    Returns:
+        dict {cistron ID (str): fold change (float)}
+    """
+    from wholecell.io.ingestion import ingest_transcriptome
+
+    manifest = sim_data.rnaseq_manifest_path
+    if manifest is None or sim_data.rnaseq_basal_dataset_id is None:
+        raise ValueError(
+            "condition_rnaseq_dataset_ids requires rnaseq_manifest_path and "
+            "rnaseq_basal_dataset_id so that condition and basal TPMs come "
+            "from the same manifest."
+        )
+    basal_table, _ = ingest_transcriptome(manifest, sim_data.rnaseq_basal_dataset_id)
+    cond_table, _ = ingest_transcriptome(manifest, dataset_id)
+    basal_tpm = dict(zip(basal_table["gene_id"], basal_table["tpm_mean"]))
+    cond_tpm = dict(zip(cond_table["gene_id"], cond_table["tpm_mean"]))
+
+    transcription = sim_data.process.transcription
+    cistron_data = transcription.cistron_data
+    basal_exp = transcription.fit_cistron_expression["basal"]
+    cistron_ids, fcs, exps = [], [], []
+    for i, (cistron_id, gene_id, is_mrna) in enumerate(
+        zip(cistron_data["id"], cistron_data["gene_id"], cistron_data["is_mRNA"])
+    ):
+        if not is_mrna or gene_id not in basal_tpm or gene_id not in cond_tpm:
+            continue
+        cistron_ids.append(cistron_id)
+        fcs.append(
+            (cond_tpm[gene_id] + RNASEQ_FC_PSEUDOCOUNT_TPM)
+            / (basal_tpm[gene_id] + RNASEQ_FC_PSEUDOCOUNT_TPM)
+        )
+        exps.append(basal_exp[i])
+    fcs = np.array(fcs)
+    exps = np.array(exps)
+    # Keep the summed expression of the adjusted cistrons constant
+    fcs *= exps.sum() / (exps * fcs).sum()
+
+    return dict(zip(cistron_ids, fcs))
 
 
 def expressionFromConditionAndFoldChange(transcription, condPerturbations, tfFCs):
