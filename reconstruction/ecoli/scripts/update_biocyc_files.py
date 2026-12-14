@@ -31,6 +31,8 @@ BASE_URL = "https://websvc.biocyc.org"
 BASE_URL_PREVIEW = "https://brg-preview.ai.sri.com"
 LOGIN_PATH = "/credentials/login/"
 FILE_PATH = "/wc-get?type="
+# The preview server hosts several organisms and needs the org ID
+FILE_PATH_PREVIEW = "/wc-get?orgid=ECOLI&type="
 BIOCYC_FILE_IDS = [
     "complexation_reactions",
     "dna_sites",
@@ -42,6 +44,7 @@ BIOCYC_FILE_IDS = [
     "rnas",
     "transcription_units",
     "trna_charging_reactions",
+    "gene_fragments",
 ]
 FLAT_DIR = os.path.join(ROOT_PATH, "reconstruction", "ecoli", "flat")
 REQUEST_TIMEOUT = 300  # seconds; metabolic_reactions can take a while
@@ -93,6 +96,7 @@ def validate(file_id: str, text: str) -> str:
 
 def update_biocyc_files(preview: bool = False) -> None:
     base_url = BASE_URL_PREVIEW if preview else BASE_URL
+    file_path = FILE_PATH_PREVIEW if preview else FILE_PATH
     session = make_session(preview)
 
     # Download and validate every file before writing any of them so that a
@@ -101,7 +105,7 @@ def update_biocyc_files(preview: bool = False) -> None:
     versions = set()
     for file_id in BIOCYC_FILE_IDS:
         print(f"Downloading {file_id}...")
-        response = session.get(base_url + FILE_PATH + file_id, timeout=REQUEST_TIMEOUT)
+        response = session.get(base_url + file_path + file_id, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         versions.add(validate(file_id, response.text))
         file_id_to_text[file_id] = response.text
