@@ -78,7 +78,13 @@ def json_to_parquet(
         filesystem: On local filesystem, fsspec filesystem needed to
             write Parquet file atomically.
     """
-    tbl = pl.DataFrame(emit_dict, schema={k: schema[k] for k in emit_dict})
+    # Sort the columns so that every file has the same column order, whatever
+    # order the fields of a cell were emitted in (e.g. a daughter cell's stores
+    # may be in a different order from its mother's).
+    tbl = pl.DataFrame(
+        {k: emit_dict[k] for k in sorted(emit_dict)},
+        schema={k: schema[k] for k in sorted(emit_dict)},
+    )
     # GCS should have atomic uploads, but on a local filesystem, DuckDB may fail
     # trying to read partially written Parquet files. Get around this by writing
     # to a temporary file and then renaming it to the final output file.
@@ -753,6 +759,20 @@ def np_dtype(val: Any, field_name: str) -> Any:
     raise ValueError(f"{field_name} has unsupported type {type(val)}.")
 
 
+def arrays_to_lists(
+    dtype: pl.DataType | DataTypeClass,
+) -> pl.DataType | DataTypeClass:
+    """
+    Replace every fixed-size :py:class:`polars.Array` level of ``dtype`` with a
+    variable-size :py:class:`polars.List`. The fallback Polars path buffers
+    values that can be null, and a fixed-size list with null rows is written to
+    Parquet in a form that other readers (e.g. PyArrow) reject.
+    """
+    if isinstance(dtype, (pl.List, pl.Array)):
+        return pl.List(arrays_to_lists(dtype.inner))
+    return dtype
+
+
 def union_pl_dtypes(
     dt1: pl.DataType | DataTypeClass,
     dt2: pl.DataType | DataTypeClass,
@@ -783,13 +803,13 @@ def union_pl_dtypes(
             if isinstance(dt2, (pl.List, pl.Array)):
                 return pl.List(union_pl_dtypes(dt2.inner, dt2.inner, k, force_inner))
             return force_inner
-        return dt2
+        return arrays_to_lists(dt2)
     if dt2 == pl.Null:
         if force_inner is not None:
             if isinstance(dt1, (pl.List, pl.Array)):
                 return pl.List(union_pl_dtypes(dt1.inner, dt1.inner, k, force_inner))
             return force_inner
-        return dt1
+        return arrays_to_lists(dt1)
 
     if force_inner is not None:
         return force_inner
@@ -837,6 +857,27 @@ def pl_dtype_from_ndarray(arr: np.ndarray) -> pl.DataType:
     for _ in range(arr.ndim):
         pl_dtype = pl.List(pl_dtype)
     return pl_dtype
+
+
+FORCED_TYPES = USE_UINT16 | USE_UINT32
+"""Fields whose type is fixed regardless of their values (never promoted)."""
+
+
+def promoted_np_dtype(val_dtype: np.dtype, dtype: np.dtype) -> Optional[np.dtype]:
+    """
+    Return the type that a field of integer or boolean NumPy type ``dtype``
+    must be promoted to so that a value of NumPy type ``val_dtype`` is stored
+    without loss, or ``None`` if ``dtype`` can hold it. Floats promote integers
+    and booleans to float64 (complex values to complex128), and integers
+    promote booleans to int64. Integers of a different size do not promote a
+    field (as before).
+    """
+    kind = val_dtype.kind
+    if kind in "fc":
+        return np.promote_types(np.float64, val_dtype)
+    if kind in "iu" and dtype.kind == "b":
+        return np.dtype(np.int64)
+    return None
 
 
 class BlockingExecutor:
@@ -904,6 +945,9 @@ class ParquetEmitter(Emitter):
         self.np_types: dict[str, Any] = {}
         # Remember which columns required Polars serialization
         self.pl_serialized: set[str] = set()
+        # Integer and boolean columns that a later value may promote, with
+        # their NumPy type (see :py:func:`~.promoted_np_dtype`)
+        self.promotable: dict[str, np.dtype] = {}
         self.num_emits = 0
         # Wait until next batch of emits to check whether last batch
         # was successfully written to Parquet in order to avoid blocking
@@ -919,6 +963,24 @@ class ParquetEmitter(Emitter):
             }
         else:
             self.emit_prefixes = None
+
+    def _promote_field(self, k: str, dtype: np.dtype) -> None:
+        """
+        Change the NumPy type of field ``k`` to ``dtype``, converting the
+        values buffered so far in this batch. Earlier batches keep the type
+        they were written with; readers that combine files (e.g. DuckDB with
+        ``union_by_name``, :py:func:`~.read_stacked_columns`) widen it.
+        """
+        self.np_types[k] = dtype
+        if dtype.kind in "biu":
+            self.promotable[k] = dtype
+        else:
+            self.promotable.pop(k, None)
+        if k in self.buffered_emits:
+            self.buffered_emits[k] = self.buffered_emits[k].astype(dtype)
+            self.pl_types[k] = pl_dtype_from_ndarray(self.buffered_emits[k][0])
+        else:
+            self.pl_types.pop(k, None)
 
     def finalize(self):
         """Convert remaining batched emits to Parquet at sim shutdown
@@ -1097,7 +1159,24 @@ class ParquetEmitter(Emitter):
                         # Should only need to determine NumPy type once
                         if k not in self.np_types:
                             self.np_types[k] = np_dtype(v, k)
-                        v_np = np.asarray(v, dtype=self.np_types[k])
+                            v_np = np.asarray(v, dtype=self.np_types[k])
+                            if v_np.dtype.kind in "biu" and k not in FORCED_TYPES:
+                                self.promotable[k] = v_np.dtype
+                        else:
+                            # The type comes from the first value, so a field
+                            # whose first value is an integer (or bool) would
+                            # truncate later floats. Promote the field instead.
+                            field_dtype = self.promotable.get(k)
+                            # Python ints (the common case) only promote bools
+                            if field_dtype is not None and not (
+                                type(v) is int and field_dtype.kind != "b"
+                            ):
+                                if not isinstance(v, np.ndarray):
+                                    v = np.asarray(v)
+                                promoted = promoted_np_dtype(v.dtype, field_dtype)
+                                if promoted is not None:
+                                    self._promote_field(k, promoted)
+                            v_np = np.asarray(v, dtype=self.np_types[k])
                         # Need to recreate buffer after every batch
                         if k not in self.buffered_emits:
                             if emit_idx == 0:
@@ -1106,7 +1185,8 @@ class ParquetEmitter(Emitter):
                                 )
                             else:
                                 raise ValueError(f"Field {k} added mid-batch.")
-                        # Should only need to determine Polars type once
+                        # Should only need to determine Polars type once,
+                        # unless the field is promoted (see above)
                         if k not in self.pl_types:
                             self.pl_types[k] = pl_dtype_from_ndarray(v_np)
                         # Fall back to Polars serialization if shape mismatch
@@ -1139,6 +1219,11 @@ class ParquetEmitter(Emitter):
                                 "flatten it to 1-D and emit the shape separately."
                             ) from e
                     raise
+                # Fixed-size Array values (e.g. from 1-D NumPy arrays) are
+                # buffered as Lists, since fallback fields can have null rows
+                list_dtype = arrays_to_lists(v.dtype)
+                if list_dtype != v.dtype:
+                    v = v.cast(list_dtype)
                 # Ensure type consistency
                 curr_type = self.pl_types.setdefault(k, pl.Null)
                 if v.dtype != curr_type:
@@ -1169,7 +1254,9 @@ class ParquetEmitter(Emitter):
                 json_to_parquet,
                 self.buffered_emits,
                 outfile,
-                self.pl_types,
+                # Snapshot, since types can change (e.g. by promotion) while
+                # the batch is written in the background
+                dict(self.pl_types),
                 self.filesystem,
             )
             # Clear buffers because they are mutable and we do not want to

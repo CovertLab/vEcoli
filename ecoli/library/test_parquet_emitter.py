@@ -24,6 +24,11 @@ from ecoli.library.parquet_emitter import (
     quote_columns,
     list_columns,
     create_duckdb_conn,
+    arrays_to_lists,
+    promoted_np_dtype,
+    dataset_sql,
+    union_by_name,
+    USE_UINT16,
 )
 
 
@@ -1751,3 +1756,203 @@ class TestEmitPaths:
             }
         )
         assert emitter.emit_prefixes == {"a__b__c", "x"}
+
+
+class TestEmitterTypeBugs:
+    """Regression tests for type bugs found in vEcoli Parquet output."""
+
+    @pytest.fixture
+    def temp_dir(self):
+        tmp = tempfile.mkdtemp()
+        yield tmp
+        shutil.rmtree(tmp)
+
+    def _run(self, out_dir, steps, batch_size=2, threaded=False, agent_id="1"):
+        """Emit ``steps`` (dicts of agent fields) and return the cell's
+        history files in emit order."""
+        emitter = ParquetEmitter(
+            {"out_dir": out_dir, "batch_size": batch_size, "threaded": threaded}
+        )
+        emitter.emit(
+            {
+                "table": "configuration",
+                "data": {"experiment_id": "exp", "agent_id": agent_id},
+            }
+        )
+        for t, fields in enumerate(steps):
+            emitter.emit(
+                {
+                    "table": "simulation",
+                    "data": {"time": float(t), "agents": {agent_id: fields}},
+                }
+            )
+        emitter.finalize()
+        hist = os.path.join(out_dir, "exp", "history")
+        files = [
+            os.path.join(root, f)
+            for root, _, names in os.walk(hist)
+            for f in names
+            if f.endswith(".pq") and f"agent_id={agent_id}" in root
+        ]
+        return emitter, sorted(files, key=lambda f: int(os.path.basename(f)[:-3]))
+
+    def _read(self, files, col):
+        return (
+            pl.concat(
+                [pl.read_parquet(f, hive_partitioning=False) for f in files],
+                how="diagonal_relaxed",
+            )
+            .sort("time")[col]
+            .to_list()
+        )
+
+    # Bug 1: a field whose first value is an integer truncated later floats.
+
+    def test_int_field_promoted_to_float_within_batch(self, temp_dir):
+        emitter, files = self._run(
+            temp_dir, [{"x": 0}, {"x": 1.5}, {"x": 2.7}], batch_size=4
+        )
+        assert self._read(files, "x") == [0.0, 1.5, 2.7]
+        assert pl.read_parquet(files[0]).schema["x"] == pl.Float64
+        assert emitter.np_types["x"] == np.float64
+
+    @pytest.mark.parametrize("threaded", [False, True])
+    def test_int_field_promoted_to_float_across_batches(self, temp_dir, threaded):
+        # The promotion happens in the second batch; the first file keeps
+        # Int64 (its values are integers) and later files are Float64.
+        _, files = self._run(
+            temp_dir,
+            [{"x": 0}, {"x": 1}, {"x": 2.25}, {"x": 3}, {"x": 4.5}],
+            threaded=threaded,
+        )
+        assert self._read(files, "x") == [0.0, 1.0, 2.25, 3.0, 4.5]
+        schemas = [pl.read_parquet(f).schema["x"] for f in files]
+        assert schemas == [pl.Int64, pl.Float64, pl.Float64]
+
+    def test_promoted_field_reads_with_union_by_name(self, temp_dir):
+        self._run(temp_dir, [{"x": 0}, {"x": 1}, {"x": 2.25}, {"x": 3.5}])
+        history_sql, _, _ = dataset_sql(temp_dir, ["exp"])
+        rows = duckdb.sql(
+            f"SELECT x FROM ({union_by_name(history_sql)}) ORDER BY time"
+        ).fetchall()
+        assert [r[0] for r in rows] == [0.0, 1.0, 2.25, 3.5]
+
+    def test_int_array_field_promoted_to_float(self, temp_dir):
+        _, files = self._run(
+            temp_dir,
+            [
+                {"v": np.array([1, 2])},
+                {"v": np.array([1.5, 2.5])},
+                {"v": [3, 4.75]},
+            ],
+            batch_size=3,
+        )
+        assert self._read(files, "v") == [[1.0, 2.0], [1.5, 2.5], [3.0, 4.75]]
+        assert pl.read_parquet(files[0]).schema["v"] == pl.List(pl.Float64)
+
+    def test_bool_field_promoted_to_int(self, temp_dir):
+        _, files = self._run(
+            temp_dir, [{"b": True}, {"b": False}, {"b": 5}], batch_size=3
+        )
+        assert self._read(files, "b") == [1, 0, 5]
+        assert pl.read_parquet(files[0]).schema["b"] == pl.Int64
+
+    def test_forced_uint_field_not_promoted(self, temp_dir):
+        k = next(iter(USE_UINT16))
+        emitter, files = self._run(
+            temp_dir,
+            [{k: np.array([1, 2])}, {k: np.array([3.9, 4.1])}],
+        )
+        assert emitter.np_types[k] == np.uint16
+        assert pl.read_parquet(files[0]).schema[k] == pl.List(pl.UInt16)
+
+    def test_float_field_with_int_values_unchanged(self, temp_dir):
+        emitter, files = self._run(temp_dir, [{"x": 0.5}, {"x": 1}])
+        assert emitter.np_types["x"] == np.float64
+        assert self._read(files, "x") == [0.5, 1.0]
+
+    def test_promoted_np_dtype(self):
+        i8 = np.dtype(np.int64)
+        b = np.dtype(np.bool_)
+
+        def dt(x):
+            return np.asarray(x).dtype
+
+        assert promoted_np_dtype(dt(1.5), i8) == np.float64
+        assert promoted_np_dtype(dt(np.float32(1.5)), i8) == np.float64
+        assert promoted_np_dtype(dt([1, 2.5]), i8) == np.float64
+        assert promoted_np_dtype(dt([1j]), i8) == np.complex128
+        assert promoted_np_dtype(dt(3), b) == np.int64
+        assert promoted_np_dtype(dt(np.array([3], dtype=np.uint8)), b) == np.int64
+        # No promotion needed
+        assert promoted_np_dtype(dt(3), i8) is None
+        assert promoted_np_dtype(dt(True), i8) is None
+        assert promoted_np_dtype(dt(True), b) is None
+        assert promoted_np_dtype(dt(np.array([1], dtype=np.int32)), i8) is None
+        assert promoted_np_dtype(dt("a"), i8) is None
+
+    def test_promotion_after_bool_to_int(self, temp_dir):
+        # bool -> int64 -> float64 as values widen
+        emitter, files = self._run(
+            temp_dir, [{"b": True}, {"b": 2}, {"b": 2.5}], batch_size=3
+        )
+        assert self._read(files, "b") == [1.0, 2.0, 2.5]
+        assert emitter.np_types["b"] == np.float64
+        assert "b" not in emitter.promotable
+
+    # Bug 2: a field that is None at first went through the fallback path
+    # and was written as a fixed-size list with null rows.
+
+    def test_none_first_then_arrays_is_readable(self, temp_dir):
+        import pyarrow.parquet as pq
+
+        _, files = self._run(
+            temp_dir,
+            [
+                {"y": None},
+                {"y": np.array([1.0, 2.0])},
+                {"y": np.array([3.0, 4.0])},
+            ],
+            batch_size=3,
+        )
+        assert pl.read_parquet(files[0]).schema["y"] == pl.List(pl.Float64)
+        # PyArrow rejected the fixed-size list with a null row
+        assert pq.read_table(files[0]).column("y").to_pylist() == [
+            None,
+            [1.0, 2.0],
+            [3.0, 4.0],
+        ]
+
+    def test_none_first_then_nested_arrays_is_list(self, temp_dir):
+        _, files = self._run(
+            temp_dir,
+            [{"z": None}, {"z": [np.array([1, 2]), np.array([3, 4])]}],
+        )
+        assert pl.read_parquet(files[0]).schema["z"] == pl.List(pl.List(pl.Int64))
+
+    def test_arrays_to_lists(self):
+        assert arrays_to_lists(pl.Array(pl.Float64, 3)) == pl.List(pl.Float64)
+        assert arrays_to_lists(pl.Array(pl.Int32, (2, 3))) == pl.List(pl.List(pl.Int32))
+        assert arrays_to_lists(pl.List(pl.Array(pl.UInt8, 2))) == pl.List(
+            pl.List(pl.UInt8)
+        )
+        assert arrays_to_lists(pl.List(pl.String)) == pl.List(pl.String)
+        assert arrays_to_lists(pl.Float32) == pl.Float32
+
+    def test_union_pl_dtypes_null_and_array_gives_list(self):
+        arr = pl.Array(pl.Float64, 2)
+        assert union_pl_dtypes(pl.Null, arr, "k") == pl.List(pl.Float64)
+        assert union_pl_dtypes(arr, pl.Null, "k") == pl.List(pl.Float64)
+
+    # Bug 2 (cont.): column order differed between cells.
+
+    def test_column_order_same_across_cells(self, temp_dir):
+        _, files_a = self._run(
+            temp_dir, [{"b": 1.0, "a": 2.0, "c": 3.0}] * 2, agent_id="0"
+        )
+        _, files_b = self._run(
+            temp_dir, [{"c": 3.0, "a": 2.0, "b": 1.0}] * 2, agent_id="00"
+        )
+        cols_a = pl.read_parquet(files_a[0], hive_partitioning=False).columns
+        cols_b = pl.read_parquet(files_b[0], hive_partitioning=False).columns
+        assert cols_a == cols_b == sorted(cols_a)
