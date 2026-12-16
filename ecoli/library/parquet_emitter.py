@@ -1203,22 +1203,26 @@ class ParquetEmitter(Emitter):
                                 :emit_idx
                             ].tolist() + [None] * (self.batch_size - emit_idx)
                 # Fall back Polars serialization
-                try:
-                    v = pl.Series([v])
-                except ValueError as e:
-                    if isinstance(v, np.ndarray):
-                        if v.ndim > 1:
+                if isinstance(v, np.ndarray) and v.ndim > 1 and v.dtype.kind != "O":
+                    # Polars cannot build a Series from an N-D NumPy array (e.g.
+                    # a 2-D field whose number of rows changes). Nested Python
+                    # lists work, but would be typed from Python values (e.g.
+                    # an int32 array would become Int64 and clash with the
+                    # field's type), so keep the array's type.
+                    v = pl.Series([v.tolist()], dtype=pl_dtype_from_ndarray(v))
+                else:
+                    try:
+                        v = pl.Series([v])
+                    except ValueError as e:
+                        if isinstance(v, np.ndarray) and v.ndim > 1:
                             raise ValueError(
-                                f"Field {k} is a NumPy array with "
+                                f"Field {k} is a NumPy object array with "
                                 "more than 1 dimension, which cannot be "
                                 "serialized using the fallback Polars logic. "
-                                "If this field has a consistent shape, update "
-                                "the ports schema to define a default value "
-                                "with that expected shape. Otherwise, convert "
-                                "the value to Python lists using tolist() or "
-                                "flatten it to 1-D and emit the shape separately."
+                                "Convert the value to Python lists using "
+                                "tolist() or use a non-object dtype."
                             ) from e
-                    raise
+                        raise
                 # Fixed-size Array values (e.g. from 1-D NumPy arrays) are
                 # buffered as Lists, since fallback fields can have null rows
                 list_dtype = arrays_to_lists(v.dtype)

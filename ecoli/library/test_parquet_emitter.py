@@ -1372,17 +1372,12 @@ class TestParquetEmitterEdgeCases:
         ):
             emitter.emit(sim_data6)
 
-        # Try shape-varying 3D NumPy array
-        # Polars can gracefully handle nested Python lists wihout explicit type
-        # information, but not NumPy arrays. For example:
+        # Shape-varying 3D NumPy array. Polars can build Series from nested
+        # Python lists but not from N-D NumPy arrays, e.g.
         # WORKS: pl.Series([[[1, 2], [3, 4]]])
         # FAILS: pl.Series([np.array([[1, 2], [3, 4]])])
-        # This is thankfully not an issue for 1D NumPy arrays, which are the
-        # only type of ragged NumPy arrays in vEcoli. I do not think it
-        # makes much sense to have a ND NumPy array field with variable
-        # shape anyways as it would still be constrained to a data cube.
-        # Nested Python lists would let you deviate from a strict data cube
-        # and even have null values, if desired.
+        # so the emitter converts N-D arrays to nested lists, keeping the
+        # array's dtype (see TestEmitterTypeBugs for the details).
         sim_data7 = {
             "table": "simulation",
             "data": {
@@ -1394,11 +1389,10 @@ class TestParquetEmitterEdgeCases:
                 },
             },
         }
-        with pytest.raises(
-            ValueError,
-            match=re.escape("more than 1 dimension"),
-        ):
-            emitter.emit(sim_data7)
+        emitter.emit(sim_data7)
+        assert emitter.pl_types["another_3d_array"] == pl.List(
+            pl.List(pl.List(pl.Float64))
+        )
 
     def test_nested_nullable(self, temp_dir):
         """Test handling nullable nested types that increase in depth."""
@@ -1956,3 +1950,53 @@ class TestEmitterTypeBugs:
         cols_a = pl.read_parquet(files_a[0], hive_partitioning=False).columns
         cols_b = pl.read_parquet(files_b[0], hive_partitioning=False).columns
         assert cols_a == cols_b == sorted(cols_a)
+
+    # viva-emitters#66 equivalent: a 2-D field whose number of rows changes
+    # stopped the simulation (Polars cannot build a Series from a 2-D array),
+    # and converting it to nested lists would retype int32 as Int64.
+
+    BEFORE = np.array([[1, 2], [-1, -1], [-1, -1]], dtype=np.int32)
+    AFTER = np.array(
+        [[1, 2], [3, 4], [5, 6], [-1, -1], [-1, -1], [-1, -1], [-1, -1]],
+        dtype=np.int32,
+    )
+
+    def test_2d_int32_rows_change_within_batch(self, temp_dir):
+        _, files = self._run(
+            temp_dir,
+            [{"d": self.BEFORE}, {"d": self.BEFORE}, {"d": self.AFTER}],
+            batch_size=4,
+        )
+        assert pl.read_parquet(files[0]).schema["d"] == pl.List(pl.List(pl.Int32))
+        assert self._read(files, "d") == [
+            self.BEFORE.tolist(),
+            self.BEFORE.tolist(),
+            self.AFTER.tolist(),
+        ]
+
+    @pytest.mark.parametrize("threaded", [False, True])
+    def test_2d_int32_rows_change_across_batches(self, temp_dir, threaded):
+        steps = [{"d": self.BEFORE}] * 2 + [{"d": self.AFTER}, {"d": self.BEFORE}]
+        _, files = self._run(temp_dir, steps, threaded=threaded)
+        schemas = [pl.read_parquet(f).schema["d"] for f in files]
+        assert schemas == [pl.List(pl.List(pl.Int32))] * 2
+        assert self._read(files, "d") == [s["d"].tolist() for s in steps]
+
+    def test_2d_int32_none_first(self, temp_dir):
+        _, files = self._run(
+            temp_dir, [{"d": None}, {"d": self.BEFORE}, {"d": self.AFTER}], batch_size=3
+        )
+        assert pl.read_parquet(files[0]).schema["d"] == pl.List(pl.List(pl.Int32))
+        assert self._read(files, "d") == [
+            None,
+            self.BEFORE.tolist(),
+            self.AFTER.tolist(),
+        ]
+
+    def test_2d_empty_first(self, temp_dir):
+        _, files = self._run(
+            temp_dir,
+            [{"d": np.zeros((0, 2), dtype=np.int32)}, {"d": self.BEFORE}],
+        )
+        assert pl.read_parquet(files[0]).schema["d"] == pl.List(pl.List(pl.Int32))
+        assert self._read(files, "d") == [[], self.BEFORE.tolist()]
