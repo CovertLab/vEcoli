@@ -272,19 +272,22 @@ class Mass(object):
         return D
 
     def get_mass_fractions_from_rna_protein_ratio(self, ratio):
+        # The splines are fit over the RNA/protein ratios of the measured
+        # growth conditions. Hold them at the boundary values outside that
+        # range (ext=3): cubic extrapolation goes negative for cells with
+        # little RNA (RNAP knockouts) and grows without bound for cells with
+        # little protein (tRNA synthetase knockouts), which makes metabolism
+        # import ions and make glycogen until the cell inflates.
         D = {}
-        D["lipid"] = float(interpolate.splev(ratio, self._lipidMassFractionParams[1]))
-        D["lps"] = float(interpolate.splev(ratio, self._lpsMassFractionParams[1]))
-        D["murein"] = float(interpolate.splev(ratio, self._mureinMassFractionParams[1]))
-        D["glycogen"] = float(
-            interpolate.splev(ratio, self._glycogenMassFractionParams[1])
-        )
-        D["solublePool"] = float(
-            interpolate.splev(ratio, self._solublePoolMassFractionParams[1])
-        )
-        D["inorganicIon"] = float(
-            interpolate.splev(ratio, self._inorganicIonMassFractionParams[1])
-        )
+        for key, params in [
+            ("lipid", self._lipidMassFractionParams),
+            ("lps", self._lpsMassFractionParams),
+            ("murein", self._mureinMassFractionParams),
+            ("glycogen", self._glycogenMassFractionParams),
+            ("solublePool", self._solublePoolMassFractionParams),
+            ("inorganicIon", self._inorganicIonMassFractionParams),
+        ]:
+            D[key] = float(interpolate.splev(ratio, params[1], ext=3))
         return D
 
     def get_component_masses(self, doubling_time):
