@@ -57,6 +57,38 @@ class TimeLimitError(RuntimeError):
     pass
 
 
+def float_or_auto(value: str) -> float | str:
+    """Parse ``--initial_global_time``: seconds, or ``auto``."""
+    if value.strip().lower() == "auto":
+        return "auto"
+    return float(value)
+
+
+def resolve_initial_global_time(
+    initial_global_time: float | str,
+    cell_state: dict[str, Any],
+    path: tuple[str, ...] = (),
+) -> float:
+    """
+    Resolve ``config['initial_global_time']`` to seconds.
+
+    ``"auto"`` continues the lineage clock of a saved cell: daughter states
+    store the ``global_time`` at which their mother divided. This is how a
+    workflow with ``warm_start`` keeps lineage time continuous with the
+    workflow that saved the states. A state generated from simulation data
+    has no ``global_time``, so the clock starts at 0.
+
+    Args:
+        initial_global_time: Seconds, or ``"auto"``
+        cell_state: Initial state, nested at ``path``
+        path: Location of the cell in ``cell_state`` (e.g. ``("agents", "00")``)
+    """
+    if initial_global_time != "auto":
+        return float(initial_global_time)
+    saved_time = get_in(cell_state, path + ("global_time",))
+    return 0.0 if saved_time is None else float(saved_time)
+
+
 def tuplify_topology(topology: dict[str, Any]) -> dict[str, Any]:
     """JSON files allow lists but do not allow tuples. This function
     transforms the list paths in topologies loaded from JSON into
@@ -352,9 +384,10 @@ class SimConfig:
             )
             self.parser.add_argument(
                 "--initial_global_time",
-                type=float,
+                type=float_or_auto,
                 action="store",
-                help="Initial time in context of whole lineage.",
+                help="Initial time in context of whole lineage, in seconds. "
+                "Use 'auto' to continue from the time stored in the initial state.",
             )
             self.parser.add_argument(
                 "--fail_at_max_duration",
@@ -718,6 +751,9 @@ class EcoliSim:
         # from sims with spatial environment).
         if get_in(initial_cell_state, path) is None:
             initial_cell_state = assoc_path({}, path, initial_cell_state)
+        self.initial_global_time = resolve_initial_global_time(
+            self.initial_global_time, initial_cell_state, path
+        )
 
         # generate the composite at the path
         self.ecoli = ecoli_composer.generate(path=path)

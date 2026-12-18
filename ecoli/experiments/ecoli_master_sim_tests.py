@@ -175,3 +175,29 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_float_or_auto():
+    from ecoli.experiments.ecoli_master_sim import float_or_auto
+
+    assert float_or_auto("auto") == "auto"
+    assert float_or_auto(" AUTO ") == "auto"
+    assert float_or_auto("2527.5") == 2527.5
+    assert float_or_auto("0") == 0.0
+
+
+def test_resolve_initial_global_time():
+    from ecoli.experiments.ecoli_master_sim import resolve_initial_global_time
+
+    # Numbers pass through
+    assert resolve_initial_global_time(12.0, {}) == 12.0
+    assert resolve_initial_global_time("30", {}) == 30.0
+    # "auto" continues the clock stored in a saved daughter state ...
+    state = {"agents": {"000": {"global_time": 9622.0}}}
+    assert resolve_initial_global_time("auto", state, ("agents", "000")) == 9622.0
+    assert resolve_initial_global_time("auto", {"global_time": 5}) == 5.0
+    # ... and starts at zero for states generated from sim_data
+    assert (
+        resolve_initial_global_time("auto", {"agents": {"0": {}}}, ("agents", "0"))
+        == 0.0
+    )

@@ -600,6 +600,9 @@ top-level configuration options:
   to mother agent ID to get one daughter agent ID and ``1`` to get other) after
   cell division. Otherwise, continue lineage with one arbitrary daughter cell
   state (append ``0`` to mother agent ID to get daughter agent ID)
+- ``warm_start``: Start every lineage from daughter states saved by an earlier
+  workflow instead of freshly initialized cells (see :ref:`warm_start`). ``null``
+  (default) disables this.
 
 This means that if a workflow is run with ``n_init_sims`` set to 4, ``generations``
 set to 10, ``single_daughters`` set to True, and ``variant_options``
@@ -608,6 +611,107 @@ baseline, unmodified ``0.cPickle``, see :ref:`variant_output`),
 ``4 * 10 * 1 * 5 = 200`` total simulations will run. This is assuming no lineages fail
 before reaching 10 generations due to ``fail_at_max_duration`` (see :ref:`json_config`)
 or some other uncaught exception.
+
+
+.. _warm_start:
+
+Warm starts: skipping early generations
+=======================================
+
+Cells in the first generations of a lineage that starts from a freshly initialized
+cell are biased by how that initial state was constructed: its composition and
+timing are imposed rather than the result of a lineage of cells that has
+adapted to the simulated environment. Analyses should therefore ignore the first
+few generations of every lineage (see
+:py:func:`~ecoli.library.parquet_emitter.skip_n_gens`), but simulating those
+generations in every workflow wastes most of the compute of a short experiment.
+
+``warm_start`` starts the lineages of a new workflow from the daughter states
+that an earlier workflow saved when its cells divided (see :ref:`output`), so
+the early generations are only simulated once and can be reused by any number of
+follow-up workflows. For example, first run a workflow that only builds a library
+of equilibrated cells:
+
+.. code-block:: json
+
+    {
+        "experiment_id": "wildtype_library",
+        "n_init_sims": 16,
+        "generations": 4,
+        "lineage_seed": 100,
+        "single_daughters": true,
+        "directional_mrna_decay": true
+    }
+
+Then screen variants starting from the daughters of generation 4, so that the
+first simulated generation is generation 5:
+
+.. code-block:: json
+
+    {
+        "experiment_id": "knockout_screen",
+        "sim_data_path": "out/wildtype_library/parca/kb/simData.cPickle",
+        "n_init_sims": 16,
+        "generations": 3,
+        "lineage_seed": 100,
+        "single_daughters": true,
+        "directional_mrna_decay": true,
+        "warm_start": {"experiment_id": "wildtype_library", "generation": 4},
+        "variants": {"gene_knockout": {"genes": {"value": [["pgi"], ["zwf"]]}}}
+    }
+
+The ``warm_start`` options are:
+
+- ``experiment_id`` (required): Workflow that saved the states
+- ``generation`` (required): Generation of the saved cells that divided. Their
+  daughters are the first cells the new workflow simulates, so it simulates
+  generations ``generation + 1`` through ``generation + generations``
+  (``generations`` is the number of *new* generations). Generation numbers and
+  agent IDs (``generation`` digits) continue from the source workflow, so
+  variants that act at an absolute generation (e.g. ``shift_gen`` of
+  ``gene_knockout``) refer to the same generation as in the source.
+- ``variant`` (default ``0``): Variant of the source workflow whose states start
+  **all** variants of the new workflow, which is the usual case of one baseline
+  library for many variants. Use ``"same"`` instead to continue each variant
+  from the variant with the same name (e.g. to extend a finished workflow by
+  more generations).
+- ``out_uri`` (optional): Where the source workflow's output is stored if that
+  is not the output location of the new workflow (e.g. a library in a bucket).
+- ``allow_media_mismatch`` (default ``false``): Only warn if the saved cells
+  were simulated in different media than the new workflow starts in.
+
+Lineage seeds ``[lineage_seed, lineage_seed + n_init_sims)`` select the source
+lineages to continue and are kept, so the lineages of the new workflow are
+named like those of the library. Each lineage continues the first daughter
+of the saved cell (the one a ``single_daughters`` workflow follows) and its
+simulation seed and the simulation clock (``initial_global_time`` is set from
+the time stored in the saved state) follow on from the source workflow. As
+a result, a warm start that uses the same variant and options as the
+source workflow reproduces the cells that the source lineage would have
+continued with. If ``single_daughters`` is false, both daughters of the saved
+cell are continued.
+
+The workflow checks that every state it needs exists before it starts, and that
+the saved states are compatible with the simulation data they are loaded
+with (same bulk and unique molecules and media, see
+:py:func:`~ecoli.library.json_state.validate_saved_state`). It cannot check
+that the *parameters* in the simulation data are the same, so:
+
+- Use ``sim_data_path`` to point at the ``simData.cPickle`` of the library
+  to guarantee that the new workflow uses the same ParCa output, or
+  rerun ParCa with identical options.
+- Keep options that change how cells behave (e.g. ``directional_mrna_decay``,
+  ``condition``) the same as in the library unless the change is the experiment.
+  A state saved in minimal medium cannot start a workflow in
+  ``condition: with_aa`` unless ``allow_media_mismatch`` is set.
+
+``warm_start`` only applies to lineage workflows (``generations`` > 0), does
+not work together with ``different_seeds_per_variant``, and needs the
+saved states of every seed in the range for the chosen ``generation``. If a
+state is missing the workflow stops before it starts any simulation and lists
+the seeds and generations that the source workflow does have. The output of the
+new workflow contains only the generations it simulated, so queries over multiple
+generations see generation ``generation + 1`` first.
 
 Unlike when running :py:mod:`runscripts.analysis` manually, the configuration JSON
 supplied to :py:mod:`runscripts.workflow` only needs to provide the names and

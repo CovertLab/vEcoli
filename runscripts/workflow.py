@@ -714,6 +714,248 @@ def generate_colony(seeds: int):
     return [], []
 
 
+@dataclass
+class WarmStart:
+    """
+    Saved daughter states that start every lineage of a workflow (see
+    :py:func:`resolve_warm_start`). The saved cells were simulated in an earlier
+    workflow, so the new workflow does not have to simulate (and then ignore)
+    the first few generations of each lineage.
+    """
+
+    source_dir: str
+    """Location of the ``daughter_states`` directory of the source workflow."""
+    source_generation: int
+    """Generation of the saved cells that divided into the starting cells."""
+    variants: list[str]
+    """Source variants that contain the saved states."""
+    per_variant: bool
+    """True if each variant of the new workflow continues the variant with the
+    same name in the source workflow. False if all variants start from the
+    states of ``variants[0]``."""
+    seeds: range
+    """Lineage seeds to continue."""
+    daughters: list[int]
+    """Which daughters of the saved cells start lineages (``[0]`` if only one
+    daughter is simulated per generation, otherwise ``[0, 1]``)."""
+
+    @property
+    def first_generation(self) -> int:
+        """First generation that the new workflow simulates."""
+        return self.source_generation + 1
+
+    @property
+    def parent_agent_id(self) -> str:
+        """Agent ID of the saved cell that divided (always its first daughter
+        in single daughter workflows)."""
+        return "0" * self.source_generation
+
+    def agent_id(self, daughter: int) -> str:
+        """Agent ID of a starting cell (ID of its parent plus daughter digit)."""
+        return f"{self.parent_agent_id}{daughter}"
+
+    def sim_seed(self, lineage_seed: int, daughter: int) -> int:
+        """Simulation seed of a starting cell. This follows the rule of the
+        lineage workflow, where the cell of generation ``g`` along the first
+        daughter chain uses ``lineage_seed + g - 1`` and its two daughters use
+        the next two seeds."""
+        return lineage_seed + self.source_generation + daughter
+
+    def state_uri(self, variant: str, lineage_seed: int | str, daughter: int) -> str:
+        """URI of the saved state of one starting cell."""
+        return _uri_join(
+            self.source_dir,
+            f"variant={variant}",
+            f"seed={lineage_seed}",
+            f"generation={self.source_generation}",
+            f"agent_id={self.parent_agent_id}",
+            f"daughter_state_{daughter}.json",
+        )
+
+
+def _uri_join(base: str, *parts: str) -> str:
+    return "/".join([base.rstrip("/"), *parts])
+
+
+def _fs_exists(uri: str) -> bool:
+    filesystem, path = parse_uri(uri)
+    return os.path.exists(path) if filesystem is None else filesystem.exists(path)
+
+
+def _fs_listdir(uri: str) -> list[str]:
+    """Names of the entries in a directory (empty if it does not exist)."""
+    filesystem, path = parse_uri(uri)
+    if filesystem is None:
+        return os.listdir(path) if os.path.isdir(path) else []
+    if not filesystem.exists(path):
+        return []
+    return [os.path.basename(p.rstrip("/")) for p in filesystem.ls(path, detail=False)]
+
+
+def _fs_is_local(uri: str) -> bool:
+    filesystem, _ = parse_uri(uri)
+    if filesystem is None:
+        return True
+    protocols = filesystem.protocol
+    protocols = (protocols,) if isinstance(protocols, str) else tuple(protocols)
+    return "file" in protocols or "local" in protocols
+
+
+def resolve_warm_start(config: dict) -> Optional[WarmStart]:
+    """
+    Find the saved daughter states that a ``warm_start`` config starts from.
+
+    ``config['warm_start']`` is ``None`` (start from freshly initialized cells)
+    or a dictionary with::
+
+        {
+            # Workflow whose saved daughter states are the starting point
+            "experiment_id": str,
+            # Generation of the saved cells that divided. Their daughters start
+            # the new lineages, so the first simulated generation is
+            # generation + 1 and agent IDs of new cells have generation + 1 digits
+            "generation": int,
+            # Source variant that supplies the starting states for all
+            # variants of this workflow (default 0), or "same" to continue
+            # each variant from the variant of the same name in the source
+            "variant": int | "same",
+            # Optional: location of the source workflow's output
+            # (default: the output location of this workflow)
+            "out_uri": str,
+            # Optional: only warn (do not fail) if the saved cells were in
+            # different media than this workflow starts in
+            "allow_media_mismatch": bool,
+        }
+
+    Lineage seeds ``[lineage_seed, lineage_seed + n_init_sims)`` select which
+    source lineages to continue, and they keep their lineage seed. Each lineage
+    continues the first daughter of the saved cell that single daughter
+    workflows follow (``0 * generation``), with the simulation seed that cell
+    would have had in the source workflow. A variant identical to the source
+    workflow therefore reproduces the source lineage. If ``single_daughters``
+    is false, both daughters of the saved cell are continued.
+
+    Raises:
+        ValueError: If the options are invalid or a saved state is missing
+    """
+    options = config.get("warm_start")
+    if not options:
+        return None
+    missing_keys = {"experiment_id", "generation"} - set(options)
+    if missing_keys:
+        raise ValueError(f"warm_start is missing required keys: {sorted(missing_keys)}")
+    if not config.get("generations"):
+        raise ValueError("warm_start requires a lineage workflow (generations > 0).")
+    if config.get("different_seeds_per_variant", False):
+        raise ValueError(
+            "warm_start cannot be combined with different_seeds_per_variant: "
+            "all variants start from the same saved cells."
+        )
+    n_init_sims = config.get("n_init_sims")
+    if not isinstance(n_init_sims, int) or n_init_sims < 1:
+        raise ValueError("warm_start requires n_init_sims to be a positive integer.")
+    source_generation = options["generation"]
+    if not isinstance(source_generation, int) or source_generation < 1:
+        raise ValueError("warm_start generation must be an integer >= 1.")
+    source_variant = options.get("variant", 0)
+    per_variant = source_variant == "same"
+    emitter_arg = config["emitter_arg"]
+    base_uri = options.get("out_uri") or (
+        emitter_arg.get("out_uri") or emitter_arg["out_dir"]
+    )
+    source_dir = _uri_join(base_uri, options["experiment_id"], "daughter_states")
+    if not _fs_exists(source_dir):
+        raise ValueError(
+            f"warm_start source has no saved daughter states: {source_dir}"
+        )
+    if per_variant:
+        variants = sorted(
+            name.removeprefix("variant=")
+            for name in _fs_listdir(source_dir)
+            if name.startswith("variant=")
+        )
+    else:
+        variants = [str(int(source_variant))]
+    lineage_seed = config.get("lineage_seed", 0)
+    warm_start = WarmStart(
+        source_dir=source_dir,
+        source_generation=source_generation,
+        variants=variants,
+        per_variant=per_variant,
+        seeds=range(lineage_seed, lineage_seed + n_init_sims),
+        daughters=[0] if config.get("single_daughters", True) else [0, 1],
+    )
+    # Check every state for local storage, but only the first and last seed on
+    # remote storage to avoid one request per state in large workflows
+    check_seeds = (
+        list(warm_start.seeds)
+        if _fs_is_local(source_dir)
+        else sorted({warm_start.seeds[0], warm_start.seeds[-1]})
+    )
+    missing = [
+        warm_start.state_uri(variant, seed, daughter)
+        for variant in variants
+        for seed in check_seeds
+        for daughter in warm_start.daughters
+        if not _fs_exists(warm_start.state_uri(variant, seed, daughter))
+    ]
+    if missing:
+        variant_dir = _uri_join(source_dir, f"variant={variants[0]}")
+        seeds_available = sorted(
+            int(name.removeprefix("seed="))
+            for name in _fs_listdir(variant_dir)
+            if name.startswith("seed=") and name.removeprefix("seed=").isdigit()
+        )
+        some_seed = _uri_join(variant_dir, f"seed={warm_start.seeds[0]}")
+        generations_available = sorted(
+            int(name.removeprefix("generation="))
+            for name in _fs_listdir(some_seed)
+            if name.startswith("generation=")
+            and name.removeprefix("generation=").isdigit()
+        )
+        raise ValueError(
+            f"warm_start is missing {len(missing)} saved states, e.g. {missing[0]}. "
+            f"Lineage seeds with saved states in variant {variants[0]}: "
+            f"{seeds_available}. Generations saved for seed "
+            f"{warm_start.seeds[0]}: {generations_available or 'none'}. "
+            "Check experiment_id, generation, lineage_seed, n_init_sims and "
+            "that the source workflow saved daughter states."
+        )
+    return warm_start
+
+
+def _groovy_dq(text: str) -> str:
+    """Escape text for the inside of a Groovy double-quoted string."""
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
+
+
+def warm_start_channel(warm_start: WarmStart) -> list[str]:
+    """
+    Nextflow lines that define ``warmStartCh``: one tuple per starting cell with
+    ``(lineage_seed, generation, sim_seed, initial_state_uri, agent_id,
+    prev_division_time)``, ready to be combined with ``variantCh`` to form the
+    input of the ``sim`` process. The division time of the saved cell is read
+    from its state (``'auto'``) as it is not known when the workflow is built.
+    """
+    variant = "{variant}" if warm_start.per_variant else warm_start.variants[0]
+    rows = []
+    for daughter in warm_start.daughters:
+        # Groovy variable ``s`` holds the lineage seed of each starting cell
+        uri = warm_start.state_uri(variant, "@SEED@", daughter)
+        template = _groovy_dq(uri).replace("@SEED@", "${s}")
+        rows.append(
+            f"tuple(s, {warm_start.first_generation}, "
+            f"s + {warm_start.sim_seed(0, daughter)}, "
+            f'"{template}".toString(), "{warm_start.agent_id(daughter)}", "auto")'
+        )
+    first, last = warm_start.seeds[0], warm_start.seeds[-1] + 1
+    return [
+        f"\tchannel.of( {first}..<{last} )",
+        f"\t    .flatMap {{ s -> [{', '.join(rows)}] }}",
+        "\t    .set { warmStartCh }",
+    ]
+
+
 def generate_lineage(
     seed: int,
     n_init_sims: int,
@@ -721,6 +963,7 @@ def generate_lineage(
     single_daughters: bool,
     analysis_config: dict[str, dict[str, dict]],
     different_seeds_per_variant: bool = False,
+    warm_start: Optional[WarmStart] = None,
 ):
     """
     Create strings to import and compose Nextflow processes for lineage sims:
@@ -737,6 +980,10 @@ def generate_lineage(
             different variants simulate statistically independent cells.
             If False (default), all variants share the same seed range
             ``[seed, seed + n_init_sims)``.
+        warm_start: If given, start every lineage from saved daughter states
+            instead of freshly initialized cells (see
+            :py:func:`resolve_warm_start`). ``generations`` is then the number
+            of generations to simulate after the saved ones.
         analysis_config: Dictionary with any of the following keys::
 
             {
@@ -766,11 +1013,13 @@ def generate_lineage(
             f"\tchannel.of( {seed}..<{seed + n_init_sims} ).set {{ seedCh }}"
         ]
 
+    first_generation = warm_start.first_generation if warm_start else 1
     all_sim_tasks = []
     for gen in range(generations):
-        name = f"sim_gen_{gen + 1}"
-        # Handle special case of 1st generation
-        if gen == 0:
+        generation = first_generation + gen
+        name = f"sim_gen_{generation}"
+        if gen == 0 and warm_start is None:
+            # Special case of 1st generation: nothing to start from
             sim_imports.append(
                 f"include {{ simGen0 as {name} }} from '{NEXTFLOW_DIR}/sim'"
             )
@@ -787,24 +1036,29 @@ def generate_lineage(
                 sim_workflow.append(
                     (f"\t{name}(variantCh.combine(seedCh).map {{ it + [1] }}, '0')")
                 )
-            all_sim_tasks.append(f"{name}.out.metadata")
-            if not single_daughters:
-                sim_workflow.append(
-                    f"\t{name}.out.nextGen0.mix({name}.out.nextGen1).set {{ {name}_nextGen }}"
-                )
+        else:
+            sim_imports.append(f"include {{ sim as {name} }} from '{NEXTFLOW_DIR}/sim'")
+            if gen == 0:
+                # Start from saved daughter states: warmStartCh emits
+                # (lineage_seed, generation, sim_seed, initial_state_uri,
+                # agent_id, prev_division_time) to follow the variant fields
+                sim_workflow.extend(warm_start_channel(warm_start))
+                sim_input = "variantCh.combine(warmStartCh)"
+                if warm_start.per_variant:
+                    sim_input += (
+                        ".map { it[0..7] + [it[8].replace('{variant}', "
+                        "it[4].toString())] + it[9..10] }"
+                    )
             else:
-                sim_workflow.append(f"\t{name}.out.nextGen0.set {{ {name}_nextGen }}")
-            continue
-        sim_imports.append(f"include {{ sim as {name} }} from '{NEXTFLOW_DIR}/sim'")
-        parent = f"sim_gen_{gen}"
-        sim_workflow.append(f"\t{name}({parent}_nextGen)")
+                sim_input = f"sim_gen_{generation - 1}_nextGen"
+            sim_workflow.append(f"\t{name}({sim_input})")
+        all_sim_tasks.append(f"{name}.out.metadata")
         if not single_daughters:
             sim_workflow.append(
                 f"\t{name}.out.nextGen0.mix({name}.out.nextGen1).set {{ {name}_nextGen }}"
             )
         else:
             sim_workflow.append(f"\t{name}.out.nextGen0.set {{ {name}_nextGen }}")
-        all_sim_tasks.append(f"{name}.out.metadata")
 
     # Channel that combines metadata for all sim tasks
     if len(all_sim_tasks) > 1:
@@ -814,7 +1068,10 @@ def generate_lineage(
     else:
         sim_workflow.append(f"\t{all_sim_tasks[0]}.set {{ simCh }}")
 
-    sims_per_seed = generations if single_daughters else 2**generations - 1
+    starting_cells = len(warm_start.daughters) if warm_start else 1
+    sims_per_seed = (
+        generations if single_daughters else starting_cells * (2**generations - 1)
+    )
 
     def _analysis_names(analysis_type: str) -> list[str]:
         analyses = analysis_config.get(analysis_type, {})
@@ -881,7 +1138,14 @@ def generate_lineage(
         # Channel that groups sim tasks by variant sim_data, initial seed, and generation
         # When simulating both daughters, will have >1 cell for generation >1
         gen_size = (
-            "[" + ", ".join([f"{g + 1}: {2**g}" for g in range(generations)]) + "]"
+            "["
+            + ", ".join(
+                [
+                    f"{first_generation + g}: {starting_cells * 2**g}"
+                    for g in range(generations)
+                ]
+            )
+            + "]"
         )
         sim_workflow.append(MULTIDAUGHTER_CHANNEL.format(gen_size=gen_size))
         _append_analysis_channel("multiDaughterAnalysisNameCh", multidaughter_names)
@@ -935,12 +1199,21 @@ def generate_code(config):
         ]
     seed = config.get("seed", 0)
     generations = config.get("generations", 0)
+    warm_start = resolve_warm_start(config)
     if generations:
         lineage_seed = config.get("lineage_seed", 0)
         n_init_sims = config.get("n_init_sims")
         print(
             f"Specified generations: initial lineage seed {lineage_seed}, {n_init_sims} initial sims"
         )
+        if warm_start is not None:
+            print(
+                f"Warm start: continuing {len(warm_start.seeds)} lineages from "
+                f"generation {warm_start.source_generation} daughter states in "
+                f"{warm_start.source_dir}; simulating generations "
+                f"{warm_start.first_generation} to "
+                f"{warm_start.source_generation + generations}"
+            )
         single_daughters = config.get("single_daughters", True)
         sim_imports, sim_workflow = generate_lineage(
             lineage_seed,
@@ -949,6 +1222,7 @@ def generate_code(config):
             single_daughters,
             config.get("analysis_options", {}),
             config.get("different_seeds_per_variant", False),
+            warm_start,
         )
     else:
         sim_imports, sim_workflow = generate_colony(seed)

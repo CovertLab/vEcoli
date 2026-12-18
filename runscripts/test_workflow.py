@@ -23,8 +23,10 @@ from unittest.mock import patch
 import pytest
 
 from runscripts.workflow import (
+    WarmStart,
     generate_lineage,
     generate_code,
+    resolve_warm_start,
 )
 
 # Constants for test calculations
@@ -235,6 +237,258 @@ class TestGenerateCode:
 
         # Should run runParca process
         assert "runParca(params.config)" in run_parca
+
+
+def _make_warm_start_source(
+    out_dir: Path,
+    experiment_id: str = "source",
+    variants=("0",),
+    seeds=range(10, 13),
+    generation: int = 2,
+    daughters=(0, 1),
+):
+    """Write empty daughter state files laid out like a finished workflow."""
+    for variant in variants:
+        for seed in seeds:
+            state_dir = (
+                out_dir
+                / experiment_id
+                / "daughter_states"
+                / f"variant={variant}"
+                / f"seed={seed}"
+                / f"generation={generation}"
+                / f"agent_id={'0' * generation}"
+            )
+            state_dir.mkdir(parents=True, exist_ok=True)
+            for daughter in daughters:
+                (state_dir / f"daughter_state_{daughter}.json").write_text("{}")
+
+
+def _warm_start_config(out_dir: Path, **overrides) -> dict:
+    config = {
+        "sim_data_path": None,
+        "generations": 2,
+        "n_init_sims": 3,
+        "lineage_seed": 10,
+        "single_daughters": True,
+        "analysis_options": {},
+        "emitter_arg": {"out_dir": str(out_dir)},
+        "warm_start": {"experiment_id": "source", "generation": 2},
+    }
+    config.update(overrides)
+    return config
+
+
+def _lineage_sim_seed(lineage_seed: int, agent_id: str) -> int:
+    """Simulation seed of a cell in a lineage workflow (see sim.nf): the first
+    generation uses the lineage seed and each daughter adds 1 or 2 to the seed
+    of its mother."""
+    return lineage_seed + sum(int(digit) + 1 for digit in agent_id[1:])
+
+
+class TestWarmStart:
+    """Test starting lineages from saved daughter states."""
+
+    def test_disabled_by_default(self, tmp_path):
+        assert resolve_warm_start({"warm_start": None}) is None
+        assert resolve_warm_start({}) is None
+        config = _warm_start_config(tmp_path, warm_start=None)
+        _, sim_imports, sim_workflow = generate_code(config)
+        assert "simGen0 as sim_gen_1" in sim_imports
+        assert "warmStartCh" not in sim_workflow
+
+    def test_resolve_single_daughter(self, tmp_path):
+        _make_warm_start_source(tmp_path)
+        warm_start = resolve_warm_start(_warm_start_config(tmp_path))
+        assert isinstance(warm_start, WarmStart)
+        assert warm_start.first_generation == 3
+        assert warm_start.seeds == range(10, 13)
+        assert warm_start.daughters == [0]
+        assert not warm_start.per_variant
+        assert warm_start.variants == ["0"]
+        assert warm_start.state_uri("0", 11, 0) == str(
+            tmp_path
+            / "source/daughter_states/variant=0/seed=11"
+            / "generation=2/agent_id=00/daughter_state_0.json"
+        )
+        assert warm_start.agent_id(0) == "000"
+
+    @pytest.mark.parametrize("source_generation", [1, 2, 5])
+    @pytest.mark.parametrize("daughter", [0, 1])
+    def test_sim_seed_follows_lineage_rule(self, source_generation, daughter):
+        """A warm-started cell has the seed and ID it would have had had the
+        source lineage continued."""
+        warm_start = WarmStart(
+            source_dir="unused",
+            source_generation=source_generation,
+            variants=["0"],
+            per_variant=False,
+            seeds=range(0, 1),
+            daughters=[0, 1],
+        )
+        agent_id = warm_start.agent_id(daughter)
+        assert len(agent_id) == warm_start.first_generation
+        for lineage_seed in (0, 7, 1000):
+            assert warm_start.sim_seed(lineage_seed, daughter) == _lineage_sim_seed(
+                lineage_seed, agent_id
+            )
+
+    def test_missing_states_list_what_exists(self, tmp_path):
+        _make_warm_start_source(tmp_path)
+        config = _warm_start_config(tmp_path)
+        config["warm_start"]["generation"] = 3
+        with pytest.raises(ValueError) as error:
+            resolve_warm_start(config)
+        message = str(error.value)
+        assert "missing 3 saved states" in message
+        assert "[10, 11, 12]" in message
+        assert "Generations saved for seed 10: [2]" in message
+        config = _warm_start_config(tmp_path, n_init_sims=4)
+        with pytest.raises(ValueError, match="seed=13"):
+            resolve_warm_start(config)
+
+    def test_both_daughters_need_both_states(self, tmp_path):
+        _make_warm_start_source(tmp_path, daughters=(0,))
+        config = _warm_start_config(tmp_path, single_daughters=False)
+        with pytest.raises(ValueError, match="daughter_state_1.json"):
+            resolve_warm_start(config)
+        _make_warm_start_source(tmp_path)
+        assert resolve_warm_start(config).daughters == [0, 1]
+
+    def test_same_variant_continues_each_variant(self, tmp_path):
+        _make_warm_start_source(tmp_path, variants=("0", "1", "2"))
+        config = _warm_start_config(tmp_path)
+        config["warm_start"]["variant"] = "same"
+        warm_start = resolve_warm_start(config)
+        assert warm_start.per_variant
+        assert warm_start.variants == ["0", "1", "2"]
+        config["warm_start"]["variant"] = 1
+        warm_start = resolve_warm_start(config)
+        assert not warm_start.per_variant
+        assert warm_start.variants == ["1"]
+        config["warm_start"]["variant"] = 3
+        with pytest.raises(ValueError, match="variant=3"):
+            resolve_warm_start(config)
+
+    @pytest.mark.parametrize(
+        ("overrides", "message"),
+        [
+            ({"warm_start": {"generation": 2}}, "missing required keys"),
+            ({"warm_start": {"experiment_id": "source"}}, "missing required keys"),
+            (
+                {"warm_start": {"experiment_id": "source", "generation": 0}},
+                "generation must be an integer >= 1",
+            ),
+            (
+                {"warm_start": {"experiment_id": "nowhere", "generation": 2}},
+                "no saved daughter states",
+            ),
+            ({"generations": None}, "requires a lineage workflow"),
+            ({"different_seeds_per_variant": True}, "different_seeds_per_variant"),
+            ({"n_init_sims": None}, "n_init_sims"),
+        ],
+    )
+    def test_invalid_options(self, tmp_path, overrides, message):
+        _make_warm_start_source(tmp_path)
+        with pytest.raises(ValueError, match=message):
+            resolve_warm_start(_warm_start_config(tmp_path, **overrides))
+
+    def test_other_location_of_source(self, tmp_path):
+        """The source workflow can be stored somewhere else (e.g. a bucket)."""
+        _make_warm_start_source(tmp_path / "elsewhere")
+        config = _warm_start_config(tmp_path / "here")
+        config["warm_start"]["out_uri"] = str(tmp_path / "elsewhere")
+        assert resolve_warm_start(config).source_dir == str(
+            tmp_path / "elsewhere" / "source" / "daughter_states"
+        )
+
+    def test_remote_storage_checks_first_and_last_seed(self):
+        """Remote storage is checked for the first and last seed only to avoid
+        a request per cell in large workflows."""
+        fsspec = pytest.importorskip("fsspec")
+        memory = fsspec.filesystem("memory")
+        root = "/warm_start_test"
+        for seed in (10, 12):
+            memory.pipe(
+                f"{root}/source/daughter_states/variant=0/seed={seed}/"
+                "generation=2/agent_id=00/daughter_state_0.json",
+                b"{}",
+            )
+        try:
+            config = _warm_start_config(Path("unused"))
+            config["emitter_arg"] = {"out_uri": f"memory://{root}"}
+            warm_start = resolve_warm_start(config)
+            assert warm_start.source_dir == f"memory://{root}/source/daughter_states"
+            config["n_init_sims"] = 4
+            with pytest.raises(ValueError, match="seed=13"):
+                resolve_warm_start(config)
+        finally:
+            memory.rm(root, recursive=True)
+
+    def test_generate_code_starts_at_first_new_generation(self, tmp_path):
+        _make_warm_start_source(tmp_path)
+        _, sim_imports, sim_workflow = generate_code(_warm_start_config(tmp_path))
+        assert "sim as sim_gen_3" in sim_imports
+        assert "sim as sim_gen_4" in sim_imports
+        assert "simGen0" not in sim_imports
+        assert "sim_gen_1" not in sim_imports
+        assert "sim_gen_2" not in sim_imports
+        # Seeds are still defined (HyperQueue sizes its workers with them)
+        assert "channel.of( 10..<13 ).set { seedCh }" in sim_workflow
+        assert "sim_gen_3(variantCh.combine(warmStartCh))" in sim_workflow
+        assert "sim_gen_4(sim_gen_3_nextGen)" in sim_workflow
+        assert "sim_gen_3.out.metadata.mix(sim_gen_4.out.metadata)" in sim_workflow
+        # (lineage_seed, generation, sim_seed, state, agent_id, division time)
+        assert 'tuple(s, 3, s + 2, "' in sim_workflow
+        assert (
+            "variant=0/seed=${s}/generation=2/agent_id=00/daughter_state_0.json"
+            in sim_workflow
+        )
+        assert '"000", "auto")' in sim_workflow
+        assert ".map {" not in sim_workflow.split("sim_gen_3(")[1].split("\n")[0]
+
+    def test_generate_code_group_sizes(self, tmp_path):
+        _make_warm_start_source(tmp_path)
+        config = _warm_start_config(
+            tmp_path,
+            analysis_options={
+                "multigeneration": {"a": {}},
+                "multiseed": {"b": {}},
+                "multidaughter": {"c": {}},
+            },
+        )
+        _, _, single = generate_code(config)
+        # 2 new generations of one cell per seed, 3 seeds
+        assert "groupTuple(by: [2, 3, 4], size: 2," in single
+        assert "groupTuple(by: [2, 3], size: 6," in single
+        assert "generationSize" not in single
+        config["single_daughters"] = False
+        # Both daughters of the saved cell start lineages: 2 + 4 cells per seed
+        _, _, both = generate_code(config)
+        assert "generationSize = [3: 2, 4: 4]" in both
+        assert "groupTuple(by: [2, 3, 4], size: 6," in both
+        assert "groupTuple(by: [2, 3], size: 18," in both
+        assert both.count("tuple(s, 3, ") == 2
+        assert "s + 2," in both
+        assert "s + 3," in both
+        assert '"001", "auto")' in both
+
+    def test_generate_code_same_variant(self, tmp_path):
+        _make_warm_start_source(tmp_path, variants=("0", "1"))
+        config = _warm_start_config(tmp_path)
+        config["warm_start"]["variant"] = "same"
+        _, _, sim_workflow = generate_code(config)
+        assert "variant={variant}/seed=${s}" in sim_workflow
+        assert (
+            "sim_gen_3(variantCh.combine(warmStartCh).map { it[0..7] + "
+            "[it[8].replace('{variant}', it[4].toString())] + it[9..10] })"
+        ) in sim_workflow
+
+    def test_special_characters_are_escaped(self, tmp_path):
+        out_dir = tmp_path / 'it\'s $HOME "dir"'
+        _make_warm_start_source(out_dir)
+        _, _, sim_workflow = generate_code(_warm_start_config(out_dir))
+        assert 'it\'s \\$HOME \\"dir\\"/source' in sim_workflow
 
 
 @pytest.fixture
@@ -663,6 +917,80 @@ class TestNextflowStubExecution:
                 shutil.rmtree(build_dir)
             if out_dir.exists():
                 shutil.rmtree(out_dir)
+
+    def test_stub_warm_start(self, temp_config_dir):
+        """Lineages start from saved daughter states of another workflow.
+
+        Only the generations after the saved one are simulated. The stub
+        ``sim`` process writes its input state and simulation seed into the
+        daughter state it saves, which shows that every input of the process
+        received the right value.
+        """
+        lineage_seed = 20
+        n_init_sims = 2
+        source_generation = 2
+        out_dir = temp_config_dir / "out"
+        _make_warm_start_source(
+            out_dir,
+            seeds=range(lineage_seed, lineage_seed + n_init_sims),
+            generation=source_generation,
+        )
+        exp_id = f"test_warm_start_{uuid.uuid4().hex[:8]}"
+        config = {
+            "experiment_id": exp_id,
+            "suffix_time": False,
+            "analysis_options": {},
+            "emitter_arg": {"out_dir": str(out_dir)},
+            "sim_data_path": None,
+            "generations": 2,
+            "n_init_sims": n_init_sims,
+            "single_daughters": True,
+            "lineage_seed": lineage_seed,
+            "warm_start": {"experiment_id": "source", "generation": 2},
+        }
+        config_path = temp_config_dir / "test_warm_start.json"
+        with open(config_path, "w") as f:
+            json.dump(config, f)
+
+        repo_dir = Path(__file__).parent.parent
+        build_dir = repo_dir / "nextflow_temp" / exp_id
+        try:
+            self._build_workflow(config_path)
+            result = self._run_stub(build_dir)
+            assert result.returncode == 0, (
+                f"Stub run failed:\n{result.stdout}\n{result.stderr}"
+            )
+            states_dir = out_dir / exp_id / "daughter_states"
+            # The mock createVariants stub has 3 variants, all start from the
+            # saved states of variant 0
+            for variant in ["0", "1", "2"]:
+                for seed in range(lineage_seed, lineage_seed + n_init_sims):
+                    seed_dir = states_dir / f"variant={variant}" / f"seed={seed}"
+                    assert sorted(p.name for p in seed_dir.iterdir()) == [
+                        "generation=3",
+                        "generation=4",
+                    ]
+                    gen3 = seed_dir / "generation=3" / "agent_id=000"
+                    gen4 = seed_dir / "generation=4" / "agent_id=0000"
+                    source_state = (
+                        out_dir
+                        / "source/daughter_states/variant=0"
+                        / f"seed={seed}/generation=2/agent_id=00/daughter_state_0.json"
+                    )
+                    # Written by stub: "<initial_state_uri> <sim_seed>"
+                    assert (gen3 / "daughter_state_1.json").read_text().split() == [
+                        str(source_state),
+                        str(seed + source_generation),
+                    ]
+                    assert (gen4 / "daughter_state_1.json").read_text().split() == [
+                        str(gen3 / "daughter_state_0.json"),
+                        str(seed + source_generation + 1),
+                    ]
+        finally:
+            if build_dir.exists():
+                shutil.rmtree(build_dir)
+            if (out_dir / exp_id).exists():
+                shutil.rmtree(out_dir / exp_id)
 
     def test_stub_sim_data_path_skips_parca(self, temp_config_dir):
         """Test that supplying sim_data_path skips ParCa and sims run correctly.

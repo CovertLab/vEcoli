@@ -1840,6 +1840,20 @@ class LoadSimData:
             },
         }
 
+    def initial_media_id(self) -> str:
+        """
+        ID of the media at the start of the simulation's media timeline.
+        """
+        # if current_timeline_id is specified by a variant in sim_data,
+        # look it up in saved_timelines.
+        if self.sim_data.external_state.current_timeline_id:
+            current_timeline = self.sim_data.external_state.saved_timelines[
+                self.sim_data.external_state.current_timeline_id
+            ]
+        else:
+            current_timeline = self.media_timeline
+        return current_timeline[0][1]
+
     def generate_initial_state(self):
         """
         Calculate the initial conditions for a new cell without inherited state
@@ -1849,15 +1863,7 @@ class LoadSimData:
         if self.initial_state_gaussian:
             mass_coeff = self.random_state.normal(loc=1.0, scale=0.1)
 
-        # if current_timeline_id is specified by a variant in sim_data,
-        # look it up in saved_timelines.
-        if self.sim_data.external_state.current_timeline_id:
-            current_timeline = self.sim_data.external_state.saved_timelines[
-                self.sim_data.external_state.current_timeline_id
-            ]
-        else:
-            current_timeline = self.media_timeline
-        media_id = current_timeline[0][1]
+        media_id = self.initial_media_id()
         current_concentrations = self.sim_data.external_state.saved_media[media_id]
         exch_from_conc = self.sim_data.external_state.exchange_data_from_concentrations
         exchange_data = exch_from_conc(current_concentrations)

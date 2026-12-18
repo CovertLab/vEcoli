@@ -39,7 +39,7 @@ from ecoli.processes.unique_update import UniqueUpdate
 
 # state
 from ecoli.processes.partition import Requester, Evolver, Step, Process
-from ecoli.library.json_state import get_state_from_file
+from ecoli.library.json_state import get_state_from_file, validate_saved_state
 
 from reconstruction.ecoli.dataclasses.process.replication import MAX_TIMESTEP
 
@@ -160,6 +160,7 @@ class Ecoli(Composer):
         # Allow initial state to be directly supplied instead of a file name
         # (e.g. when loading individual cells in a colony save file)
         full_initial_state = config.get("initial_state", None)
+        validate_source = None
         if not full_initial_state:
             initial_state_file = config.get("initial_state_file", None)
             # Generate initial state from sim_data if no file specified
@@ -171,17 +172,37 @@ class Ecoli(Composer):
                     "/"
                 ):
                     state_path = initial_state_file
+                    # Absolute paths and URIs are daughter states saved by a
+                    # workflow. Legacy states under data/ are not validated.
+                    validate_source = state_path
                 else:
                     state_path = f"data/{initial_state_file}.json"
                 full_initial_state = get_state_from_file(path=state_path)
 
         # Modify state for configured agent_id
         if "agents" in full_initial_state.keys():
-            agent_initial_state = full_initial_state["agents"][
-                config.get("agent_id", "0")
-            ]
+            agent_id = config.get("agent_id", "0")
+            if agent_id not in full_initial_state["agents"]:
+                raise ValueError(
+                    f"Initial state has no agent '{agent_id}' (it has "
+                    f"{sorted(full_initial_state['agents'])}). The agent ID of "
+                    "a cell started from a saved daughter state must be the "
+                    "daughter's ID: the mother's ID plus 0 or 1."
+                )
+            agent_initial_state = full_initial_state["agents"][agent_id]
         else:
             agent_initial_state = full_initial_state
+        # A state saved by another workflow is only valid if it was made from
+        # the same molecule definitions and media
+        if validate_source:
+            warm_start = config.get("warm_start") or {}
+            validate_saved_state(
+                agent_initial_state,
+                self.load_sim_data.sim_data,
+                expected_media_id=self.load_sim_data.initial_media_id(),
+                allow_media_mismatch=warm_start.get("allow_media_mismatch", False),
+                source=validate_source,
+            )
 
         initial_state_overrides = config.get("initial_state_overrides", [])
         # Create mapping of bulk molecule names to row indices, allowing users to
