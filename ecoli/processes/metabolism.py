@@ -489,8 +489,12 @@ class Metabolism(Step):
 
         # Converted from units to make reproduction from listener data
         # accurate to model results (otherwise can have floating point diffs)
+        # Biomass concentrations are extrapolated linearly in the RNA/protein
+        # ratio, which can go negative far outside the fitted range (e.g. RNA
+        # polymerase knockouts), so clip targets at zero.
         conc_updates = {
-            met: conc.asNumber(CONC_UNITS) for met, conc in conc_updates.items()
+            met: max(conc.asNumber(CONC_UNITS), 0.0)
+            for met, conc in conc_updates.items()
         }
 
         aa_uptake_package = None
