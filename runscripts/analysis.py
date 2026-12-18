@@ -211,6 +211,10 @@ def load_variant_metadata(
     if "experiment_id" not in config:
         raise KeyError("Must provide at least one experiment ID with experiment_id")
 
+    variant_metadata: dict[str, dict[int, Any]]
+    sim_data_dict: dict[str, dict[int, str]]
+    variant_names: dict[str, str]
+
     if len(config["experiment_id"]) > 1:
         assert "variant_data_dir" in config, (
             "Must provide --variant_data_dir for each experiment ID."

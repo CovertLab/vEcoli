@@ -74,9 +74,7 @@ def test_lysis_rxn_dff_environment(max_duration=10):
     mass_listener = sim.ecoli.steps["agents"]["0"]["ecoli-mass-listener"]
     mass_listener._bulk_molecule_by_compartment = np.stack(
         [
-            np.core.defchararray.chararray.endswith(
-                mass_listener.bulk_ids, abbrev + "]"
-            )
+            np.char.endswith(mass_listener.bulk_ids, abbrev + "]")
             for abbrev in mass_listener.compartment_abbrev_to_index
         ]
     )

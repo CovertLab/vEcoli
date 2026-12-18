@@ -259,8 +259,8 @@ def compare_half_lives(
 
     plt.figure(figsize=(8, 8))
     plt.scatter(overlapping_bernstein_half_lives, overlapping_chen_half_lives, s=2)
-    plt.xlim([0, 35])
-    plt.ylim([0, 35])
+    plt.xlim((0, 35))
+    plt.ylim((0, 35))
     plt.xlabel("RNA half-lives from Bernstein et al. (min)")
     plt.ylabel("RNA half-lives from Chen et al. (min)")
     plt.savefig(OUTPUT_COMPARISON_PLOT_FILE)

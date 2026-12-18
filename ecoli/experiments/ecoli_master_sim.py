@@ -95,7 +95,7 @@ def get_git_revision_hash() -> str:
             .decode("utf-8")
             .strip()
         )
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    except subprocess.CalledProcessError, FileNotFoundError:
         pass  # Continue to next method if git command fails
 
     # Try to get from environment variable
@@ -125,7 +125,7 @@ def get_git_diff() -> str:
             .decode("utf-8")
             .strip()
         )
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    except subprocess.CalledProcessError, FileNotFoundError:
         pass  # Continue to next method if git command fails
 
     # Try to read from git-diff.txt file

@@ -192,7 +192,7 @@ class SchemaStub(Step):
 
 
 class EngineProcess(Process):
-    defaults = {
+    defaults: dict[str, Any] = {
         # Map from tunnel name to path to internal store.
         "tunnels_in": {},
         # Map from tunnel name to schema. Schemas are optional.
@@ -509,7 +509,7 @@ class EngineProcess(Process):
             self.sim.run_for(timestep)
             if force_complete:
                 self.sim.complete()
-        except (Exception, KeyboardInterrupt):
+        except Exception, KeyboardInterrupt:
             if isinstance(self.emitter, ParquetEmitter):
                 self.emitter.finalize()
             raise

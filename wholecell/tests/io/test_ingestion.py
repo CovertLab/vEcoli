@@ -129,7 +129,9 @@ class TestIngestion(unittest.TestCase):
                 }
             )
             df.to_csv(path, sep="\t", index=False)
-            with self.assertRaises((pa_errors.SchemaError, ValueError)):
+            with self.assertRaises(
+                (pa_errors.SchemaError, pa_errors.SchemaErrors, ValueError)
+            ):
                 ingestion.ingest_rnaseq_tpm_table(path)
 
     def test_ingest_rnaseq_manifest_fails_missing_column(self):

@@ -2,10 +2,10 @@
 # Pinning for maximum reproducibility, but this may be
 # annoying to remember to update
 requires = [
-    "setuptools==80.10.2",
+    "setuptools==84.2.1",
     "wheel==0.46.3",
-    "Cython==3.1.2",
-    "numpy==2.2.6"
+    "Cython==3.3.2",
+    "numpy==2.5.5"
 ]
 build-backend = "setuptools.build_meta"
 
@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 name = "vEcoli"
 version = "1.1.0"
 description = "Whole Cell E. coli Model"
-requires-python = "==3.12.12"
+requires-python = "==3.14.11"
 dependencies = [
     "numpy",
     "scipy",
@@ -29,9 +29,9 @@ dependencies = [
     "altair",
     "numba",
     "orjson",
-    # Constraint can be removed once cvxpy supports newer ortools
-    # than 9.12, need 9.11 to support newer protobuf (see gh-326)
-    "ortools<9.11",
+    # cvxpy's GLOP interface (used by metabolism_redux) rejects
+    # ortools >= 9.16 as of cvxpy 1.9.4
+    "ortools<9.16",
     "pandas",
     "polars",
     "pymunk",
@@ -83,6 +83,11 @@ docs = [
     "nbsphinx",
     "pre-commit"
 ]
+
+[tool.uv]
+# networkx 3.6+ treats a list node_shape as per-node shapes, which breaks
+# vivarium-core's plot_topology (passes node_shape=[STORAGE_PATH])
+constraint-dependencies = ["networkx<3.6"]
 
 [tool.setuptools]
 packages = [

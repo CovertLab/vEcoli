@@ -253,7 +253,7 @@ def _check_nextflow_available():
             timeout=10,
         )
         return result.returncode == 0
-    except (subprocess.SubprocessError, FileNotFoundError):
+    except subprocess.SubprocessError, FileNotFoundError:
         return False
 
 
