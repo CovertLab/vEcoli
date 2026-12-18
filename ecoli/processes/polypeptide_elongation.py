@@ -467,9 +467,16 @@ class PolypeptideElongation(PartitionedProcess):
         # MODEL SPECIFIC: get ribosome elongation rate
         self.ribosomeElongationRate = self.elongation_model.elongation_rate(states)
 
-        # If there are no active ribosomes, return immediately
+        # If there are no active ribosomes, return immediately. Still zero the
+        # amino acid exchange rates: after division they hold the mother's
+        # value deserialized as a list, which metabolism cannot scale.
         if states["active_ribosome"]["_entryState"].sum() == 0:
-            return {"listeners": {"ribosome_data": {}, "growth_limits": {}}}
+            return {
+                "listeners": {"ribosome_data": {}, "growth_limits": {}},
+                "polypeptide_elongation": {
+                    "aa_exchange_rates": np.zeros(len(self.amino_acids))
+                },
+            }
 
         # Build sequences to request appropriate amount of amino acids to
         # polymerize for next timestep
