@@ -85,7 +85,7 @@
                         "inner_kcat": ["..", "kinetic_parameters", "tetracycline", "export_kcat"],
                         "inner_km": ["..", "kinetic_parameters", "tetracycline", "export_km"],
                         "inner_n": ["..", "kinetic_parameters", "tetracycline", "export_n"],
-                        "inner_enzyme_conc": ["..", "periplasm", "concentrations", "TRANS-CPLX-201[m]"],
+                        "inner_enzyme_conc": ["..", "periplasm", "concentrations", "TRANS-CPLX-201[i]"],
                         "outer_kcat": ["..", "kinetic_parameters", "tetracycline", "no_kcat"],
                         "outer_km": ["..", "kinetic_parameters", "tetracycline", "no_km"],
                         "outer_n": ["..", "kinetic_parameters", "tetracycline", "no_n"],
@@ -132,7 +132,7 @@
                         "outer_kcat": ["..", "kinetic_parameters", "ampicillin", "export_kcat"],
                         "outer_km": ["..", "kinetic_parameters", "ampicillin", "export_km"],
                         "outer_n": ["..", "kinetic_parameters", "ampicillin", "export_n"],
-                        "outer_enzyme_conc": ["..", "periplasm", "concentrations", "TRANS-CPLX-201[m]"],
+                        "outer_enzyme_conc": ["..", "periplasm", "concentrations", "TRANS-CPLX-201[i]"],
                         "inner_kcat": ["..", "kinetic_parameters", "ampicillin", "no_kcat"],
                         "inner_km": ["..", "kinetic_parameters", "ampicillin", "no_km"],
                         "inner_n": ["..", "kinetic_parameters", "ampicillin", "no_n"],
@@ -179,7 +179,7 @@
     },
     "process_configs": {
         "concentrations_deriver": {
-            "bulk_variables": ["EG10040-MONOMER[p]", "TRANS-CPLX-201[m]"]
+            "bulk_variables": ["EG10040-MONOMER[p]", "TRANS-CPLX-201[i]"]
         },
         "antibiotic-transport-odeint": {
             "initial_reaction_parameters": {

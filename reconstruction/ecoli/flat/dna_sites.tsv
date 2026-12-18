@@ -1,8 +1,8 @@
-# Organism: Escherichia coli K-12 substr. MG1655 (ECOLI)
+# Organism: Escherichia coli K-12 substr. MG1655
 # Database: EcoCyc
-# Version: 29.1
+# Version: 30.1
 # Orthologs: true
-# Date and time generated: March 20, 2025, 17:08:02
+# Date and time generated: December 14, 2026, 11:59:51
 "id"	"common_name"	"synonyms"	"type"	"left_end_pos"	"right_end_pos"	"direction"
 "BS-7046"	null	[]	"dna-binding-site"	1825765	1825784	null
 "BS-7048"	null	[]	"dna-binding-site"	3169748	3169760	null
@@ -905,6 +905,35 @@
 "BS0-11021"	null	[]	"dna-binding-site"	882724	882754	null
 "BS0-11022"	null	[]	"dna-binding-site"	926574	926608	null
 "BS0-11023"	null	[]	"dna-binding-site"	986968	987000	null
+"BS0-11024"	null	[]	"dna-binding-site"	2344803	2344818	null
+"BS0-11026"	null	[]	"dna-binding-site"	106483	106497	null
+"BS0-11027"	null	[]	"dna-binding-site"	1116742	1116756	null
+"BS0-11028"	null	[]	"dna-binding-site"	3801170	3801184	null
+"BS0-11029"	null	[]	"dna-binding-site"	106483	106497	null
+"BS0-11030"	null	[]	"dna-binding-site"	106483	106497	null
+"BS0-11031"	null	[]	"dna-binding-site"	1116742	1116756	null
+"BS0-11032"	null	[]	"dna-binding-site"	1116742	1116756	null
+"BS0-11033"	null	[]	"dna-binding-site"	2224958	2224972	null
+"BS0-11034"	null	[]	"dna-binding-site"	2224958	2224972	null
+"BS0-11035"	null	[]	"dna-binding-site"	null	null	null
+"BS0-11036"	null	[]	"dna-binding-site"	null	null	null
+"BS0-11037"	null	[]	"dna-binding-site"	null	null	null
+"BS0-11038"	null	[]	"dna-binding-site"	1978216	1978232	null
+"BS0-11039"	null	[]	"dna-binding-site"	null	null	null
+"BS0-11040"	null	[]	"dna-binding-site"	1130939	1130953	null
+"BS0-11041"	null	[]	"dna-binding-site"	2652394	2652422	null
+"BS0-11042"	null	[]	"dna-binding-site"	3258213	3258241	null
+"BS0-11043"	null	[]	"dna-binding-site"	1582584	1582612	null
+"BS0-11044"	null	[]	"dna-binding-site"	1669864	1669879	null
+"BS0-11045"	null	[]	"dna-binding-site"	573123	573138	null
+"BS0-11046"	null	[]	"dna-binding-site"	2524920	2524935	null
+"BS0-11047"	null	[]	"dna-binding-site"	2525329	2525344	null
+"BS0-11048"	null	[]	"dna-binding-site"	2344685	2344700	null
+"BS0-11049"	null	[]	"dna-binding-site"	2344650	2344665	null
+"BS0-11050"	null	[]	"dna-binding-site"	null	null	null
+"BS0-11051"	null	[]	"dna-binding-site"	null	null	null
+"BS0-11053"	null	[]	"dna-binding-site"	1420270	1420284	null
+"BS0-11054"	null	[]	"dna-binding-site"	1420235	1420249	null
 "BS0-1121"	null	[]	"dna-binding-site"	3493838	3493852	null
 "BS0-1122"	null	[]	"dna-binding-site"	963666	963678	null
 "BS0-1123"	null	[]	"dna-binding-site"	963586	963598	null
@@ -953,7 +982,7 @@
 "BS0-1501"	null	[]	"dna-binding-site"	2601033	2601050	null
 "BS0-1502"	null	[]	"dna-binding-site"	2601034	2601048	null
 "BS0-1521"	null	[]	"dna-binding-site"	1367990	1368002	null
-"BS0-1522"	null	[]	"dna-binding-site"	1367931	1367947	null
+"BS0-1522"	null	[]	"dna-binding-site"	null	null	null
 "BS0-1523"	null	[]	"dna-binding-site"	2533502	2533524	null
 "BS0-1541"	null	[]	"dna-binding-site"	4466250	4466266	null
 "BS0-1542"	null	[]	"dna-binding-site"	4466283	4466299	null
@@ -1109,10 +1138,10 @@
 "BS0-2583"	null	[]	"dna-binding-site"	354819	354833	null
 "BS0-2601"	null	[]	"dna-binding-site"	1287756	1287770	null
 "BS0-2602"	null	[]	"dna-binding-site"	1287787	1287801	null
-"BS0-2661"	null	[]	"dna-binding-site"	null	null	null
-"BS0-2682"	null	[]	"dna-binding-site"	null	null	null
+"BS0-2661"	null	[]	"dna-binding-site"	2428031	2428047	null
+"BS0-2682"	null	[]	"dna-binding-site"	3418838	3418854	null
 "BS0-2683"	null	[]	"dna-binding-site"	1563208	1563224	null
-"BS0-2701"	null	[]	"dna-binding-site"	null	null	null
+"BS0-2701"	null	[]	"dna-binding-site"	1074163	1074179	null
 "BS0-2721"	null	[]	"dna-binding-site"	3613602	3613629	null
 "BS0-2743"	null	[]	"dna-binding-site"	4287649	4287663	null
 "BS0-2744"	null	[]	"dna-binding-site"	4287610	4287622	null
@@ -1160,10 +1189,10 @@
 "BS0-3081"	null	[]	"dna-binding-site"	2313006	2313018	null
 "BS0-31"	null	[]	"dna-binding-site"	1977332	1977346	null
 "BS0-3121"	null	[]	"dna-binding-site"	2313034	2313054	null
-"BS0-3141"	null	["moeA"]	"dna-binding-site"	866354	866367	null
-"BS0-3142"	null	["moeA"]	"dna-binding-site"	866524	866538	null
-"BS0-3143"	null	["moeA"]	"dna-binding-site"	866500	866506	null
-"BS0-3144"	null	["moeA"]	"dna-binding-site"	866568	866574	null
+"BS0-3141"	null	[]	"dna-binding-site"	866354	866367	null
+"BS0-3142"	null	[]	"dna-binding-site"	866524	866538	null
+"BS0-3143"	null	[]	"dna-binding-site"	866500	866506	null
+"BS0-3144"	null	[]	"dna-binding-site"	866568	866574	null
 "BS0-3161"	null	[]	"dna-binding-site"	1263645	1263658	null
 "BS0-32"	null	[]	"dna-binding-site"	3493906	3493920	null
 "BS0-3201"	null	[]	"dna-binding-site"	1889819	1889835	null
@@ -1449,7 +1478,7 @@
 "BS0-5741"	null	[]	"dna-binding-site"	2352244	2352256	null
 "BS0-5781"	null	[]	"dna-binding-site"	1556375	1556388	null
 "BS0-5801"	null	[]	"dna-binding-site"	1343511	1343524	null
-"BS0-5821"	null	[]	"dna-binding-site"	1367911	1367927	null
+"BS0-5821"	null	[]	"dna-binding-site"	null	null	null
 "BS0-5841"	null	[]	"dna-binding-site"	3853300	3853318	null
 "BS0-5842"	null	[]	"dna-binding-site"	348529	348550	null
 "BS0-5862"	null	[]	"dna-binding-site"	348521	348544	null
@@ -2544,10 +2573,10 @@
 "BS0-8259"	null	[]	"dna-binding-site"	4166436	4166446	null
 "BS0-8260"	null	[]	"dna-binding-site"	4166630	4166640	null
 "BS0-8264"	null	[]	"dna-binding-site"	4035160	4035172	null
-"BS0-8265"	null	[]	"dna-binding-site"	null	null	null
+"BS0-8265"	null	[]	"dna-binding-site"	2427924	2427940	null
 "BS0-8266"	null	[]	"dna-binding-site"	1563187	1563203	null
-"BS0-8267"	null	[]	"dna-binding-site"	null	null	null
-"BS0-8268"	null	[]	"dna-binding-site"	null	null	null
+"BS0-8267"	null	[]	"dna-binding-site"	1074142	1074158	null
+"BS0-8268"	null	[]	"dna-binding-site"	3418868	3418884	null
 "BS0-8269"	null	[]	"dna-binding-site"	3667725	3667734	null
 "BS0-8270"	null	[]	"dna-binding-site"	4554383	4554400	null
 "BS0-8271"	null	[]	"dna-binding-site"	4554542	4554559	null
@@ -2856,7 +2885,6 @@
 "BS0-8724"	null	[]	"dna-binding-site"	null	null	null
 "BS0-8726"	null	[]	"dna-binding-site"	1420321	1420335	null
 "BS0-8728"	null	[]	"dna-binding-site"	1420295	1420309	null
-"BS0-8730"	null	[]	"dna-binding-site"	1420270	1420280	null
 "BS0-8732"	null	[]	"dna-binding-site"	1420218	1420223	null
 "BS0-8734"	null	[]	"dna-binding-site"	2002014	2002029	null
 "BS0-8736"	null	[]	"dna-binding-site"	2001998	2002013	null
@@ -3706,7 +3734,7 @@
 "BS00075"	null	[]	"dna-binding-site"	792028	792043	null
 "BS00076"	null	[]	"dna-binding-site"	4058283	4058304	null
 "BS00078"	null	[]	"dna-binding-site"	4058207	4058223	null
-"BS00079"	null	[]	"dna-binding-site"	null	null	null
+"BS00079"	null	[]	"dna-binding-site"	4056361	4056377	null
 "BS00081"	null	[]	"dna-binding-site"	2352532	2352553	null
 "BS00087"	null	[]	"dna-binding-site"	3561961	3561980	null
 "BS00088"	null	[]	"dna-binding-site"	3561980	3561999	null
@@ -3885,7 +3913,7 @@
 "BS00406"	null	[]	"dna-binding-site"	3051023	3051037	null
 "BS00407"	null	[]	"dna-binding-site"	3050809	3050823	null
 "BS00408"	null	[]	"dna-binding-site"	2942646	2942660	null
-"BS00409"	null	[]	"dna-binding-site"	null	null	null
+"BS00409"	null	[]	"dna-binding-site"	848161	848177	null
 "BS00414"	null	[]	"dna-binding-site"	null	null	null
 "BS00415"	null	[]	"dna-binding-site"	null	null	null
 "BS00416"	null	[]	"dna-binding-site"	1292991	1293005	null
@@ -4054,9 +4082,9 @@
 "BS00710"	null	[]	"dna-binding-site"	3050926	3050940	null
 "BS00711"	null	[]	"dna-binding-site"	3050758	3050773	null
 "BS00712"	null	[]	"dna-binding-site"	848088	848100	null
-"BS00713"	null	[]	"dna-binding-site"	null	null	null
-"BS00714"	null	[]	"dna-binding-site"	null	null	null
-"BS00715"	null	[]	"dna-binding-site"	null	null	null
+"BS00713"	null	[]	"dna-binding-site"	848148	848164	null
+"BS00714"	null	[]	"dna-binding-site"	848118	848134	null
+"BS00715"	null	[]	"dna-binding-site"	848174	848190	null
 "BS00716"	null	[]	"dna-binding-site"	2685688	2685702	null
 "BS00717"	null	[]	"dna-binding-site"	2339542	2339548	null
 "BS00718"	null	[]	"dna-binding-site"	2339562	2339568	null
@@ -4261,7 +4289,7 @@
 "BS562"	null	[]	"dna-binding-site"	1230516	1230530	null
 "BS563"	null	[]	"dna-binding-site"	1230517	1230538	null
 "BS564"	null	[]	"dna-binding-site"	1230521	1230534	null
-"BS567"	null	[]	"dna-binding-site"	null	null	null
+"BS567"	null	[]	"dna-binding-site"	472461	472477	null
 "BS57"	null	[]	"dna-binding-site"	2850789	2850802	null
 "BS58"	null	[]	"dna-binding-site"	1194998	1195012	null
 "BS581"	null	[]	"dna-binding-site"	3742618	3742630	null
@@ -5048,4 +5076,14 @@
 "REPV9"	"REPv9"	[]	"repeat-region"	129348	129362	"+"
 "REPV92A"	"REPv92a"	[]	"repeat-region"	1068355	1068383	"+"
 "REPV97A"	"REPv97a"	[]	"repeat-region"	1113418	1113446	"+"
+"SEG0-26"	"CRISPR REP10"	[]	"repeat-region"	2877884	2877912	"-"
+"SEG0-29"	"CRISPR REP1"	[]	"repeat-region"	2878435	2878463	"-"
+"SEG0-30"	"CRISPR REP3"	[]	"repeat-region"	2878313	2878341	"-"
+"SEG0-31"	"CRISPR REP2"	[]	"repeat-region"	2878374	2878402	"-"
+"SEG0-32"	"CRISPR REP4"	[]	"repeat-region"	2878252	2878280	"-"
+"SEG0-33"	"CRISPR REP5"	[]	"repeat-region"	2878190	2878218	"-"
+"SEG0-34"	"CRISPR REP6"	[]	"repeat-region"	2878128	2878156	"-"
+"SEG0-35"	"CRISPR REP7"	[]	"repeat-region"	2878067	2878095	"-"
+"SEG0-36"	"CRISPR REP8"	[]	"repeat-region"	2878006	2878034	"-"
+"SEG0-37"	"CRISPR REP9"	[]	"repeat-region"	2877945	2877973	"-"
 "TERC"	"TerC"	[]	"extragenic-site"	1609157	1609179	null
