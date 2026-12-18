@@ -15,6 +15,10 @@ Partial knockdowns (e.g. to mimic CRISPRi) multiply translation efficiencies by
 ``factor`` instead. If ``shift_gen`` is given, the perturbation is applied only
 from that generation on, so the protein made before the shift is diluted by
 growth and division (a depletion time course).
+
+Enzyme-catalyzed metabolic reactions can also be removed from the network
+(``disable_reactions``), alone or together with gene perturbations, to test
+candidate corrections to the metabolic reconstruction without rerunning ParCa.
 """
 
 from typing import Any, TYPE_CHECKING
@@ -127,6 +131,58 @@ def scale_tu_synthesis(
         transcription.attenuation_basal_prob_adjustments[att_mask] *= factor
 
 
+def disable_reactions(
+    sim_data: "SimulationDataEcoli", reaction_ids: list[str]
+) -> list[str]:
+    """
+    Permanently disable metabolic reactions. Metabolism sets the upper flux
+    bound of every reaction in ``reactions_with_catalyst`` whose catalysts sum
+    to zero (catalysis matrix times catalyst counts) to zero, so:
+
+    - catalyzed reactions keep their catalysis matrix entries (the process
+      infers the matrix shape from the largest indices) with values set to 0;
+    - uncatalyzed reactions are appended to ``reactions_with_catalyst`` with a
+      single zero-valued entry, i.e. a catalyst that never counts.
+
+    Each ID matches the reaction and/or its ``" (reverse)"`` counterpart
+    (irreversible right-to-left reactions exist only as the latter).
+
+    Returns:
+        The disabled reaction IDs (including reverse directions).
+    """
+    metabolism = sim_data.process.metabolism
+    known = set(metabolism.reaction_stoich)
+    targets = [
+        r for base in reaction_ids for r in (base, base + " (reverse)") if r in known
+    ]
+    missing = {
+        b for b in reaction_ids if b not in known and b + " (reverse)" not in known
+    }
+    if missing:
+        raise ValueError(f"Reactions not in the metabolic network: {sorted(missing)}")
+    row_of = {r: i for i, r in enumerate(metabolism.reactions_with_catalyst)}
+    rows = metabolism.catalysis_matrix_I
+    cols = metabolism.catalysis_matrix_J
+    vals = metabolism.catalysis_matrix_V.copy()
+    new_rows = []
+    for r in targets:
+        if r in row_of:
+            vals[rows == row_of[r]] = 0
+        else:
+            metabolism.reactions_with_catalyst.append(r)
+            new_rows.append(len(metabolism.reactions_with_catalyst) - 1)
+    metabolism.catalysis_matrix_I = np.concatenate(
+        [rows, np.array(new_rows, dtype=rows.dtype)]
+    )
+    metabolism.catalysis_matrix_J = np.concatenate(
+        [cols, np.zeros(len(new_rows), dtype=cols.dtype)]
+    )
+    metabolism.catalysis_matrix_V = np.concatenate(
+        [vals, np.zeros(len(new_rows), dtype=vals.dtype)]
+    )
+    return targets
+
+
 def apply_variant(
     sim_data: "SimulationDataEcoli", params: dict[str, Any]
 ) -> "SimulationDataEcoli":
@@ -154,6 +210,9 @@ def apply_variant(
                 # Optional environmental condition: "basal", "with_aa",
                 # "acetate", "succinate", "no_oxygen"
                 "condition": str,
+                # Optional: catalyzed metabolic reaction IDs to remove from
+                # the network for the whole lineage (see disable_reactions)
+                "disable_reactions": list[str],
             }
 
     Returns:
@@ -166,13 +225,19 @@ def apply_variant(
             sim_data.condition (if condition given)
             sim_data.external_state.current_timeline_id (if condition given)
             sim_data.internal_shift_dict (if shift_gen > 1)
+            sim_data.process.metabolism.catalysis_matrix_{I,J,V}
+                (if disable_reactions given)
     """
     if "condition" in params:
         sim_data = condition_variant(sim_data, params)
+    if params.get("disable_reactions"):
+        disable_reactions(sim_data, params["disable_reactions"])
 
-    genes = params["genes"]
+    genes = params.get("genes", [])
     if isinstance(genes, str):
         genes = [genes]
+    if not genes:
+        return sim_data
     factor = float(params.get("factor", 0.0))
     shift_gen = int(params.get("shift_gen", 1))
     mode = params.get("mode", "translation")
