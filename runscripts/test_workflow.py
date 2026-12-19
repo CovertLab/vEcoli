@@ -25,6 +25,7 @@ import pytest
 from runscripts.workflow import (
     generate_lineage,
     generate_code,
+    find_nextflow_session_id,
 )
 
 # Constants for test calculations
@@ -235,6 +236,32 @@ class TestGenerateCode:
 
         # Should run runParca process
         assert "runParca(params.config)" in run_parca
+
+
+class TestFindNextflowSessionId:
+    """Test find_nextflow_session_id."""
+
+    def test_picks_fresh_launch_of_matching_workflow(self, tmp_path):
+        """Two workflows launched from one directory, then a resume run that
+        attached to the wrong session: the fresh launch of each must win."""
+        (tmp_path / ".nextflow").mkdir()
+        rows = [
+            ("aaa", "nextflow run /x/exp_a/main.nf -profile standard"),
+            ("bbb", "nextflow run /x/exp_b/main.nf -profile standard"),
+            ("bbb", "nextflow run /x/exp_a/main.nf -profile standard -resume"),
+        ]
+        lines = [
+            f"2026-01-01 00:00:00\t-\tname\t-\thash\t{sid}\t{cmd}\n"
+            for sid, cmd in rows
+        ]
+        (tmp_path / ".nextflow" / "history").write_text("".join(lines))
+
+        assert find_nextflow_session_id("/x/exp_a/main.nf", str(tmp_path)) == "aaa"
+        assert find_nextflow_session_id("/x/exp_b/main.nf", str(tmp_path)) == "bbb"
+        assert find_nextflow_session_id("/x/exp_c/main.nf", str(tmp_path)) is None
+
+    def test_no_history(self, tmp_path):
+        assert find_nextflow_session_id("/x/main.nf", str(tmp_path)) is None
 
 
 @pytest.fixture
@@ -731,6 +758,30 @@ class TestNextflowStubExecution:
             )
             assert (parca_kb_dir / "simData.cPickle").exists(), (
                 "simData.cPickle should be present in the copied parca/kb directory"
+            )
+
+            # Resuming must not copy kb into the existing parca/kb (as kb/kb),
+            # which would make every later resume fail
+            resume = subprocess.run(
+                [
+                    "nextflow",
+                    "run",
+                    str(build_dir / "main.nf"),
+                    "-stub",
+                    "-c",
+                    str(build_dir / "nextflow.config"),
+                    "-resume",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                cwd=build_dir,
+            )
+            assert resume.returncode == 0, (
+                f"Resumed stub run failed:\n{resume.stdout}\n{resume.stderr}"
+            )
+            assert not (parca_kb_dir / "kb").exists(), (
+                "Resume copied kb into the existing parca/kb directory"
             )
 
             # Verify daughter_states directory structure:

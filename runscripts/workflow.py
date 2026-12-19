@@ -923,7 +923,11 @@ def generate_code(config):
             json.dumps(stripped, sort_keys=True).encode()
         ).hexdigest()
         run_parca = [
-            f"\tfile('{kb_dir}').copyTo(\"${{params.publishDir}}/${{params.experimentId}}/parca/kb\")",
+            # Copy only if absent: when the target directory already exists
+            # (e.g. on --resume), copyTo() would nest the copy as kb/kb and a
+            # second resume would then fail because kb/kb exists
+            '\tdef kbTarget = file("${params.publishDir}/${params.experimentId}/parca/kb")',
+            f"\tif (!kbTarget.exists()) {{ file('{kb_dir}').copyTo(kbTarget) }}",
             # Create parca_out channel with config URI, config hash, kb URI, kb hash
             # Create value channel so it can be read unlimited times by downstream analyses
             f"\tChannel.value(tuple(params.config, '{config_hash}', '{kb_dir}', '{kb_hash}')).set {{ parca_out }}",
@@ -1198,6 +1202,68 @@ set -e
                 pass
 
 
+def find_nextflow_session_id(
+    workflow_path: str, launch_dir: str = "."
+) -> Optional[str]:
+    """
+    Find the Nextflow session ID of the most recent fresh (non-resume) launch
+    of a workflow script, from ``.nextflow/history`` in the launch directory.
+
+    A bare ``-resume`` resumes whichever session last ran in the launch
+    directory, which is the wrong one when several workflows were launched
+    from the same directory. Resumed runs keep their original session ID, so
+    the fresh launch identifies the session to resume.
+
+    Args:
+        workflow_path: Path of the ``main.nf`` exactly as passed to
+            ``nextflow run`` when the workflow was first launched.
+        launch_dir: Directory Nextflow was launched from.
+
+    Returns:
+        The session ID, or None if no fresh launch of ``workflow_path`` is
+        recorded.
+    """
+    history_path = os.path.join(launch_dir, ".nextflow", "history")
+    if not os.path.exists(history_path):
+        return None
+    session_id = None
+    with open(history_path, "r") as f:
+        for line in f:
+            # Columns: timestamp, duration, run name, status, revision hash,
+            # session ID, command
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 7:
+                continue
+            command = fields[6].split()
+            if workflow_path in command and "-resume" not in command:
+                session_id = fields[5]
+    return session_id
+
+
+def nextflow_resume_args(workflow_path: str) -> list[str]:
+    """
+    Build the Nextflow arguments to resume a workflow, naming its session ID
+    when it can be found (see :py:func:`find_nextflow_session_id`).
+
+    Args:
+        workflow_path: Path of the ``main.nf`` as passed to ``nextflow run``.
+
+    Returns:
+        ``["-resume", <session ID>]``, or ``["-resume"]`` with a warning if
+        no session ID was found.
+    """
+    session_id = find_nextflow_session_id(workflow_path)
+    if session_id is None:
+        print(
+            f"WARNING: No earlier launch of {workflow_path} found in "
+            ".nextflow/history; resuming the most recent Nextflow session in "
+            "this directory, which may belong to a different workflow."
+        )
+        return ["-resume"]
+    print(f"Resuming Nextflow session {session_id}")
+    return ["-resume", session_id]
+
+
 def submit_cluster_nextflow_job(
     cluster_config: ClusterConfig,
     experiment_id: str,
@@ -1242,7 +1308,7 @@ def submit_cluster_nextflow_job(
         os.makedirs(os.path.dirname(log_target), exist_ok=True)
         log_path_obj = pathlib.Path(log_target)
 
-    resume_flag = "-resume" if resume else ""
+    resume_flag = " ".join(nextflow_resume_args(workflow_path)) if resume else ""
     nf_setup_block = cluster_config.nf_setup or ""
     script_contents = f"""#!/bin/bash
 {directives}
@@ -1623,7 +1689,9 @@ def main():
     workdir = os.path.join(out_uri, "nextflow_workdirs")
     try:
         if cluster_config is None:
-            resume_flag = ["-resume"] if args.resume is not None else []
+            resume_flag = (
+                nextflow_resume_args(local_workflow) if args.resume is not None else []
+            )
             subprocess.run(
                 [
                     "nextflow",

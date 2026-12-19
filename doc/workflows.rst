@@ -699,6 +699,10 @@ is a list workflow behaviors enabled in our model to handle unexpected errors.
   job in each chain of job dependencies (e.g. generation 7 of a cell lineage
   depends on generation 6, :py:mod:`runscripts.create_variants` depends on
   :py:mod:`runscripts.parca`, etc).
+  Run the resume from the directory the workflow was first launched from: the
+  Nextflow session to resume is looked up by experiment in ``.nextflow/history``
+  there, so several workflows launched from the same directory can each be
+  resumed independently.
 
 .. warning::
   The resume option is primarily meant for testing code changes, not config changes.
