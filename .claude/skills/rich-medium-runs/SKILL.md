@@ -29,7 +29,10 @@ There are two setups. Each runs both media, 3 seeds each.
 
 Both configs set `ppgpp_regulation: false`, `trna_charging: false` and
 `condition_synth_prob: true`. These are required: in this mode, transcription comes from
-the measured data, not from ppGpp or TF rules.
+the measured data, not from ppGpp or TF rules. They also set
+`mechanistic_aa_transport: false`: with charging off, the default (`true`) pins the uptake of
+every amino acid in the medium to zero, so rich-medium cells would make all 20 from glucose
+and NH4 (see issue #456).
 
 ## Getting the code
 

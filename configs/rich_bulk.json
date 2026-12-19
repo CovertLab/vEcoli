@@ -16,6 +16,7 @@
   "generations": 6,
   "ppgpp_regulation": false,
   "trna_charging": false,
+  "mechanistic_aa_transport": false,
   "condition_synth_prob": true,
   "analysis_options": {
     "single": {"mass_fraction_summary": {}},
