@@ -85,6 +85,14 @@ update the PR with the new information and available fixes.
 Carefully review the vulnerability information in the PR body and ensure the affected dependencies
 are correctly updated to fixed versions. Once all checks are passing, the PR can be merged.
 
+.. note::
+  Unlike :py:mod:`runscripts.update_uv` (see below), this workflow does not apply a minimum
+  package age. It only upgrades vulnerable packages, each to the lowest version that fixes the
+  vulnerability, and a fix is usually only a few days old, so waiting would leave a known
+  vulnerability in place for longer. Since no age is enforced here, the PR review is the
+  safeguard: check each fixed version against the advisory listed in the PR body.
+  :py:mod:`runscripts.update_uv` never downgrades packages that this workflow has upgraded.
+
 Container Vulnerability Scanning
 ================================
 
@@ -115,18 +123,80 @@ for at least a week or two, verify the Sigstore signature of ``grype_<version>_c
 (signed by ``https://github.com/anchore/grype/.github/workflows/release.yaml@refs/heads/main``),
 then update ``GRYPE_VERSION`` and ``GRYPE_SHA256`` with the ``linux_amd64.tar.gz`` checksum.
 
-Update Container Base Image
-============================
+Update uv, Container Images, and Python
+=======================================
 
-To update the base container image, navigate to ``https://github.com/astral-sh/uv/pkgs/container/uv`` and
-click to "View all tagged versions". Find the latest image tagged with ``debian-slim``, click the three
-dots next to "Digest", and copy the digest. Then, modify the ``FROM`` line in ``runscripts/container/Dockerfile``
-and the ``From:`` line in ``runscripts/container/Singularity`` to use the new digest.
+The uv version is pinned in three places that must stay in sync: the
+``version`` of every ``astral-sh/setup-uv`` step in ``.github/workflows``, and the
+``ghcr.io/astral-sh/uv`` base image (pinned by digest) in
+``runscripts/container/Dockerfile`` and ``runscripts/container/Singularity``. The
+exact Python version is pinned by ``requires-python`` in ``pyproject.toml``.
+:py:mod:`runscripts.update_uv` updates all of them at once:
 
-Take note of the version of uv used in the new image (should be included in at least one of the other tags
-for the image). Update the version of uv used in the GitHub Actions workflows in ``.github/workflows`` (can
-find and replace the old version with the new version) to ensure consistency across the repository. Finally,
-commit and push these changes to a new branch and open a PR to merge them.
+.. code-block:: bash
+
+   # Newest uv release that is at least 7 days old
+   uv run runscripts/update_uv.py --dry-run
+   uv run runscripts/update_uv.py
+
+   # Also move to the newest patch of the pinned Python minor version and
+   # regenerate uv.lock with the new uv, upgrading all packages to versions
+   # that are at least 7 days old
+   uv run runscripts/update_uv.py --python latest --upgrade
+
+   # Same, but allow package versions released at any time
+   uv run runscripts/update_uv.py --python latest --upgrade --package-min-age-days 0
+
+The script:
+
+- picks the newest uv release published at least ``--min-age-days`` days ago
+  (default 7) to avoid adopting a release before regressions are found, or uses
+  the version given with ``--uv``,
+- looks up the digest of the multi-architecture ``<version>-debian-slim`` image
+  through the GitHub Container Registry API (Docker is not needed),
+- updates the workflows and both container files,
+- with ``--python <X.Y.Z>`` or ``--python latest``, updates ``requires-python``.
+  ``latest`` picks the newest CPython patch release of the currently pinned minor
+  version that the new uv can install,
+- with ``--lock`` or ``--upgrade``, regenerates ``uv.lock`` using the new uv (run
+  through ``uvx``, so your installed uv is not modified). ``--lock`` keeps
+  package versions where possible, while ``--upgrade`` upgrades every package.
+- when regenerating the lock, only adopts package versions uploaded at least
+  ``--package-min-age-days`` days ago (default 7, the same gate used to pick the
+  uv version), by passing a UTC cutoff timestamp to uv's ``--exclude-newer``.
+  This gives the community time to catch broken or malicious releases before
+  we adopt them. Use ``--package-min-age-days 0`` to allow the newest versions
+  of every package, e.g. to pick up an urgent security fix that the pip-audit
+  workflow has not applied yet.
+- never downgrades a package to satisfy the age gate. A package that is already
+  locked at a version newer than the cutoff is held at that version (using uv's
+  ``--exclude-newer-package``) and the script lists the packages it held. This
+  matters because the pip-audit workflow (see above) has no age gate, so the
+  security fixes it applies are usually less than a week old when the script
+  next runs. Without this, re-locking would silently roll them back to the
+  vulnerable versions.
+
+.. note::
+  uv records the cutoffs in ``uv.lock`` under ``[options]``, which makes
+  ``uv lock --check`` fail since the project does not configure them. After
+  locking, the script runs a plain ``uv lock`` to remove them. This keeps the
+  locked versions.
+
+Pass ``--dry-run`` to see what would change without writing anything. With
+``--lock`` or ``--upgrade``, this also previews the package changes (unless
+``requires-python`` is also being changed). Afterwards,
+update your local uv with ``uv self update <version>`` and reinstall the
+environment with ``uv sync --frozen --extra dev``. Run the test suite (and, if
+packages were upgraded, the ParCa and a simulation), then commit the changes to a
+new branch and open a PR.
+
+.. note::
+  To move to a new Python *minor* version (e.g. 3.14 to 3.15), edit
+  ``requires-python`` by hand first, then run the script with ``--python latest
+  --upgrade``. Check that every dependency publishes wheels for the new version:
+  packages that only ship a source distribution must be compiled during
+  installation, which can require extra system libraries in the containers and
+  CI.
 
 
 Merge Queue

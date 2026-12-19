@@ -40,7 +40,7 @@ from matplotlib.ticker import MaxNLocator
 import numpy as np
 import polars as pl
 
-from ecoli.library.parquet_emitter import read_stacked_columns
+from ecoli.library.parquet_emitter import fetchone, read_stacked_columns
 from wholecell.utils import units
 
 DEATH_COLOR = "#d03030"
@@ -53,9 +53,10 @@ GRID_COLOR = "#e6e5e1"
 def get_config_condition(conn: DuckDBPyConnection, config_sql: str) -> str | None:
     """Return the ``condition`` set in the sim config, if any."""
     try:
-        row = conn.sql(
-            f"SELECT DISTINCT condition FROM ({config_sql}) WHERE condition IS NOT NULL"
-        ).fetchone()
+        row = fetchone(
+            conn,
+            f"SELECT DISTINCT condition FROM ({config_sql}) WHERE condition IS NOT NULL",
+        )
     except Exception:
         # Config has no condition column
         return None
@@ -88,9 +89,9 @@ def get_max_duration_minutes(conn: DuckDBPyConnection, config_sql: str) -> float
     Return the shortest doubling time in minutes that counts as reaching
     ``max_duration``, allowing for the final time step not being emitted.
     """
-    row = conn.sql(
-        f"SELECT max(max_duration), max(time_step) FROM ({config_sql})"
-    ).fetchone()
+    row = fetchone(
+        conn, f"SELECT max(max_duration), max(time_step) FROM ({config_sql})"
+    )
     if row is None or row[0] is None:
         return None
     return (row[0] - 2 * (row[1] or 0)) / 60

@@ -1362,10 +1362,9 @@ class TestParquetEmitterEdgeCases:
                 },
             },
         }
-        with pytest.raises(
-            TypeError, match=re.escape("not yet implemented: Nested object types")
-        ):
-            emitter.emit(sim_data6)
+        # Polars < 2 raised "not yet implemented: Nested object types" here;
+        # Polars 2 infers a datetime list type, so this now succeeds.
+        emitter.emit(sim_data6)
 
         # Try shape-varying 3D NumPy array
         # Polars can gracefully handle nested Python lists wihout explicit type

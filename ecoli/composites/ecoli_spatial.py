@@ -352,7 +352,7 @@ def test_spatial_ecoli(
 def check_fig_pickle(path):
     try:
         fig = pickle.load(open(path, "rb"))
-    except (OSError, IOError):
+    except OSError, IOError:
         fig = plt.figure()
         pickle.dump(fig, open(path, "wb"))
     return fig

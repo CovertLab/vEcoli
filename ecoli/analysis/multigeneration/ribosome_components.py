@@ -126,11 +126,11 @@ def plot(
     plot_cols_30 = ["s30_limiting", "s30_16s_total", "s30_total"]
     plot_cols_50 = ["s50_limiting", "s50_23s_total", "s50_5s_total", "s50_total"]
 
-    melt_30 = df.select(["Time_min"] + plot_cols_30).melt(
-        id_vars="Time_min", variable_name="component", value_name="count"
+    melt_30 = df.select(["Time_min"] + plot_cols_30).unpivot(
+        index="Time_min", variable_name="component", value_name="count"
     )
-    melt_50 = df.select(["Time_min"] + plot_cols_50).melt(
-        id_vars="Time_min", variable_name="component", value_name="count"
+    melt_50 = df.select(["Time_min"] + plot_cols_50).unpivot(
+        index="Time_min", variable_name="component", value_name="count"
     )
 
     chart_30 = (

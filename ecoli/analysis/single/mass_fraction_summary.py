@@ -64,8 +64,8 @@ def plot(
     mass_fold_change_df = pl.DataFrame(new_columns)
 
     # Altair requires long form data (also no periods in column names)
-    melted_df = mass_fold_change_df.melt(
-        id_vars="Time (min)",
+    melted_df = mass_fold_change_df.unpivot(
+        index="Time (min)",
         variable_name="Submass",
         value_name="Mass (normalized by t = 0 min)",
     )
