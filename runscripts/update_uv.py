@@ -11,7 +11,10 @@ Optionally also pins a new Python version in ``pyproject.toml`` and
 regenerates ``uv.lock`` with the new uv. When regenerating the lock, package
 versions uploaded in the last ``--package-min-age-days`` days (default 7) are
 excluded through uv's ``--exclude-newer``, mirroring the age gate used to pick
-the uv version.
+the uv version. The gate only limits which new versions are adopted: a package
+already locked at a newer version (for example, a security fix applied by the
+pip-audit workflow, which has no age gate) is held at that version rather than
+downgraded.
 
 Only the Python standard library is required (``certifi`` is used for HTTPS
 certificates when installed, as it is in the project environment). The image
@@ -46,6 +49,7 @@ import re
 import ssl
 import subprocess
 import sys
+import tomllib
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +59,7 @@ CONTAINER_FILES = [
     os.path.join(ROOT, "runscripts", "container", "Singularity"),
 ]
 PYPROJECT = os.path.join(ROOT, "pyproject.toml")
+LOCKFILE = os.path.join(ROOT, "uv.lock")
 
 RELEASES_URL = "https://api.github.com/repos/astral-sh/uv/releases?per_page=30"
 GHCR_TOKEN_URL = "https://ghcr.io/token?scope=repository:astral-sh/uv:pull"
@@ -95,13 +100,23 @@ def fetch(url: str, headers: dict[str, str] | None = None, method: str = "GET"):
     return urllib.request.urlopen(request, timeout=60, context=SSL_CONTEXT)
 
 
+def age_cutoff(min_age_days: int) -> datetime.datetime:
+    """The moment min_age_days ago (timezone-aware, UTC)."""
+    return datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        days=min_age_days
+    )
+
+
+def format_timestamp(moment: datetime.datetime) -> str:
+    """UTC timestamp (RFC 3339, whole seconds) as accepted by uv."""
+    return moment.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def latest_uv_version(min_age_days: int) -> str:
     """Newest non-prerelease uv version published at least min_age_days ago."""
     with fetch(RELEASES_URL, {"Accept": "application/vnd.github+json"}) as response:
         releases = json.load(response)
-    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
-        days=min_age_days
-    )
+    cutoff = age_cutoff(min_age_days)
     for release in releases:
         published = datetime.datetime.fromisoformat(
             release["published_at"].replace("Z", "+00:00")
@@ -164,12 +179,37 @@ def latest_python_patch(uv_version: str, minor: str) -> str:
     return max(versions, key=lambda v: tuple(int(p) for p in v.split(".")))
 
 
-def exclude_newer_cutoff(min_age_days: int) -> str:
-    """UTC timestamp (RFC 3339) for uv's --exclude-newer, min_age_days ago."""
-    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
-        days=min_age_days
-    )
-    return cutoff.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+def held_package_cutoffs(
+    lock: dict, cutoff: datetime.datetime
+) -> dict[str, datetime.datetime]:
+    """Packages in a parsed uv.lock whose locked version is newer than cutoff.
+
+    Maps each such package to a moment just after the last upload of its locked
+    files. Passing that to uv's ``--exclude-newer-package`` exempts the package
+    from the global cutoff, so re-locking neither downgrades it nor moves it
+    past the version already adopted. The global cutoff would otherwise silently
+    roll back anything locked after it, such as a security fix applied by the
+    pip-audit workflow (which has no age gate) less than a week ago.
+
+    A package locked at several versions (separate resolution forks) is held
+    up to its newest upload.
+    """
+    held: dict[str, datetime.datetime] = {}
+    for package in lock.get("package", []):
+        artifacts = list(package.get("wheels", []))
+        if "sdist" in package:
+            artifacts.append(package["sdist"])
+        uploads = [
+            datetime.datetime.fromisoformat(artifact["upload-time"])
+            for artifact in artifacts
+            if "upload-time" in artifact
+        ]
+        if not uploads or max(uploads) <= cutoff:
+            continue
+        # Round up to a whole second, the precision of our timestamps
+        newest = max(uploads).replace(microsecond=0) + datetime.timedelta(seconds=1)
+        held[package["name"]] = max(newest, held.get(package["name"], newest))
+    return held
 
 
 def set_setup_uv_version(text: str, version: str) -> str:
@@ -237,8 +277,9 @@ def main():
         type=int,
         default=7,
         help="When regenerating uv.lock, exclude package versions uploaded in"
-        " the last N days via uv's --exclude-newer (default: 7). Use 0 to"
-        " allow the newest versions.",
+        " the last N days via uv's --exclude-newer (default: 7). Packages"
+        " already locked at a newer version are kept as they are, never"
+        " downgraded. Use 0 to allow the newest versions.",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print changes without writing."
@@ -299,16 +340,28 @@ def main():
     if args.package_min_age_days < 0:
         sys.exit("--package-min-age-days must be >= 0")
     if args.lock or args.upgrade:
-        command = ["uvx", "--from", f"uv=={version}", "uv", "lock"]
+        uv_lock = ["uvx", "--from", f"uv=={version}", "uv", "lock"]
+        command = list(uv_lock)
         if args.upgrade:
             command.append("--upgrade")
-        if args.package_min_age_days > 0:
-            # Recorded in uv.lock under [options]. A later plain `uv lock`
-            # drops the cutoff but keeps the locked versions.
-            command += [
-                "--exclude-newer",
-                exclude_newer_cutoff(args.package_min_age_days),
-            ]
+        gated = args.package_min_age_days > 0
+        if gated:
+            cutoff = age_cutoff(args.package_min_age_days)
+            command += ["--exclude-newer", format_timestamp(cutoff)]
+            held = {}
+            if os.path.exists(LOCKFILE):
+                with open(LOCKFILE, "rb") as f:
+                    held = held_package_cutoffs(tomllib.load(f), cutoff)
+            for name, moment in sorted(held.items()):
+                command += [
+                    "--exclude-newer-package",
+                    f"{name}={format_timestamp(moment)}",
+                ]
+            if held:
+                print(
+                    f"Keeping {len(held)} package(s) at their locked versions,"
+                    f" which are newer than the cutoff: {', '.join(sorted(held))}"
+                )
         if args.dry_run:
             if PYPROJECT in changed:
                 print(
@@ -322,6 +375,13 @@ def main():
         else:
             print("Running " + " ".join(command), flush=True)
             subprocess.run(command, cwd=ROOT, check=True)
+            if gated:
+                # uv records the cutoffs in uv.lock under [options], which
+                # makes `uv lock --check` fail because the project does not
+                # configure them. A plain re-lock drops them and keeps the
+                # locked versions.
+                print("Running " + " ".join(uv_lock), flush=True)
+                subprocess.run(uv_lock, cwd=ROOT, check=True)
 
     print(f"\nRemember to update your local uv to match CI: uv self update {version}")
 
