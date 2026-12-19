@@ -59,3 +59,4 @@
 "TU0-14533"	"Non-canonical rRNA transcription unit"
 "TU0-4242"	"Transcription unit ends before gene does"
 "TU0-8513"	"Transcription unit ends before gene does"
+"TU0-6021"	"Transcription unit type not supported (mRNA-miscRNA)"

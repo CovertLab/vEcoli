@@ -105,7 +105,7 @@ def test_division_time_recording():
         try:
             # Set up simulation with division enabled
             sim = EcoliSim.from_file()
-            sim.config["initial_state_file"] = "vivecoli_t2526"  # Near division state
+            sim.config["initial_state_file"] = "vivecoli_t2529"  # Near division state
             sim.config["divide"] = True
             sim.config["generations"] = 1  # Stop after first division
             sim.config["agent_id"] = "0"

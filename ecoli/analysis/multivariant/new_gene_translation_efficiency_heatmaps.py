@@ -185,7 +185,7 @@ HEATMAPS_TO_MAKE_LIST = [
     "new_gene_mRNA_NTP_fraction_heatmap",
 ]
 
-capacity_gene_monomer_ids = ["EG10544-MONOMER[m]"]
+capacity_gene_monomer_ids = ["EG10544-MONOMER[o]"]
 # capacity_gene_monomer_id = ["EG11036-MONOMER[c]"]
 
 
