@@ -70,6 +70,8 @@ nitpick_ignore = [
     ("py:class", "any valid matplotlib color"),
     # Silence warning in ecoli.analysis.single.blame.SignNormalize
     ("py:class", "default: False"),
+    # No intersphinx inventory for requests
+    ("py:class", "requests.sessions.Session"),
     # Numpy, DuckDB, Polars, and Pandas types fail to resolve
     ("py:class", "numpy.float64"),
     ("py:class", "numpy.int64"),

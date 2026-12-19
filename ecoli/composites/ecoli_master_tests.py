@@ -84,7 +84,7 @@ def test_daughter_state_includes_non_agent_state():
     # Create temporary config file that inherits from spatial.json
     temp_config = {
         "inherit_from": ["spatial.json"],
-        "initial_state_file": "vivecoli_t2526",
+        "initial_state_file": "vivecoli_t2529",
         "generations": 1,
         "divide": True,
         "agent_id": "0",
@@ -170,7 +170,7 @@ def test_division(agent_id="0", max_duration=4):
     sim = EcoliSim.from_file()
     # Initial state saved right before division set to be
     # triggered according to D period
-    sim.config["initial_state_file"] = "vivecoli_t2526"
+    sim.config["initial_state_file"] = "vivecoli_t2529"
     sim.config["divide"] = True
     sim.config["agent_id"] = agent_id
     sim.config["max_duration"] = max_duration
@@ -208,7 +208,7 @@ def test_division(agent_id="0", max_duration=4):
     )
     # ignore high-count membrane-related proteins, which also change before division
     membrane_idx = bulk_name_to_idx(
-        ["EG10544-MONOMER[m]", "EG10669-MONOMER[o]", "EG50003-MONOMER[c]"],
+        ["EG10544-MONOMER[o]", "EG10669-MONOMER[o]", "EG50003-MONOMER[c]"],
         sim.ecoli_experiment.state["agents"]["00"]["bulk"].value["id"],
     )
     ignore_idx = np.concatenate(
@@ -270,7 +270,7 @@ def test_division_topology():
     # get initial mass from Ecoli composer
     sim = EcoliSim.from_file()
     sim.config["seed"] = 1
-    sim.config["initial_state_file"] = "vivecoli_t2526"
+    sim.config["initial_state_file"] = "vivecoli_t2529"
     sim.config["divide"] = True
     sim.config["agent_id"] = agent_id
     sim.build_ecoli()

@@ -296,7 +296,7 @@ PARAMETER_DICT = {
             7.1e-4 * units.mM,
             "Simulation c33d8283af0bed4a6a598774ac5d8aec19d169bf",
         ),
-        # AcrAB-TolC: TRANS-CPLX-201[m]
+        # AcrAB-TolC: TRANS-CPLX-201[i]
         "average_pump": Parameter(
             0.0007157472280240362 * units.mM,
             "Simulation 0a2cd6816d36d408470445ff654371f07cd3f9f8",

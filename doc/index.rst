@@ -43,6 +43,7 @@ in the Vivarium documentation.
    experiments
    workflows
    data_ingestion
+   ecocyc
    output
    tutorial
    contributing
