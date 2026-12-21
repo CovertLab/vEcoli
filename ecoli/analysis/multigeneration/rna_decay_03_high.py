@@ -104,12 +104,12 @@ def plot(
     # Melt degradation and counts
     deg_cols = valid_ids
     cnt_cols = [f"{i}_cnt" for i in valid_ids]
-    deg_df = df.select(["time_min"] + deg_cols).melt(
-        "time_min", variable_name="cistron", value_name="degraded"
+    deg_df = df.select(["time_min"] + deg_cols).unpivot(
+        index="time_min", variable_name="cistron", value_name="degraded"
     )
     cnt_df = (
         df.select(["time_min"] + cnt_cols)
-        .melt("time_min", variable_name="cistron", value_name="counts")
+        .unpivot(index="time_min", variable_name="cistron", value_name="counts")
         .with_columns(pl.col("cistron").str.replace("_cnt", "", literal=True))
     )
     joined = deg_df.join(cnt_df, on=["time_min", "cistron"])

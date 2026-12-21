@@ -92,7 +92,7 @@ class Replication(object):
             try:
                 left, right = sim_data.getter.get_genomic_coordinates(site_id)
                 center_coordinate = round((left + right) / 2)
-            except (KeyError, TypeError):
+            except KeyError, TypeError:
                 raise SiteNotFoundError(
                     f"Coordinates of DNA site with ID {site_id} were not found in raw_data."
                 )

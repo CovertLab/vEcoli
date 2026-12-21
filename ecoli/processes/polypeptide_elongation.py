@@ -1927,7 +1927,7 @@ def get_charging_supply_function(
     # Create functions that are only dependent on amino acid concentrations for more stable
     # charging and amino acid concentrations.  If supply_in_charging is not set, then
     # setting None will maintain constant amino acid concentrations throughout charging.
-    supply_function = None
+    supply_function: Optional[Callable[[Any], Any]] = None
     if supply_in_charging:
         counts_to_molar = counts_to_molar.asNumber(MICROMOLAR_UNITS)
         zeros = counts_to_molar * np.zeros_like(aa_supply)

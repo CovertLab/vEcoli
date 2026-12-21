@@ -162,9 +162,9 @@ def plot(
     )
 
     value_vars = [f"unmet_{i}" for i in range(n_met)]
-    long = raw.select(["variant", "Time_min"] + value_vars).melt(
-        id_vars=["variant", "Time_min"],
-        value_vars=value_vars,
+    long = raw.select(["variant", "Time_min"] + value_vars).unpivot(
+        index=["variant", "Time_min"],
+        on=value_vars,
         variable_name="met_key",
         value_name="unmet_need",
     )
