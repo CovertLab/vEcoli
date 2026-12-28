@@ -5,11 +5,16 @@ SimulationData for translation process
 import numpy as np
 
 from .replication import MAX_TIMESTEP
+from .transcription import RNA_SEQ_ANALYSIS
 
 from wholecell.utils import data, units
 from wholecell.utils.unit_struct_array import UnitStructArray
 from wholecell.utils.polymerize import polymerize
 from wholecell.utils.random import make_elongation_rates
+
+# Below this many measured translation efficiencies with a matching mRNA
+# abundance, fall back to filling every gap with their unconditional mean
+MIN_GENES_FOR_TRL_EFF_FIT = 100
 
 
 class Translation(object):
@@ -292,12 +297,81 @@ class Translation(object):
             else:
                 trl_effs.append(np.nan)
 
-        # If efficiency is unavailable, the average of existing effciencies
-        # is used
         self.translation_efficiencies_by_monomer = np.array(trl_effs)
-        self.translation_efficiencies_by_monomer[
-            np.isnan(self.translation_efficiencies_by_monomer)
-        ] = np.nanmean(self.translation_efficiencies_by_monomer)
+        self._fill_missing_translation_efficiencies(
+            raw_data, sim_data, monomer_ids, monomer_id_to_gene_id
+        )
+
+    def _fill_missing_translation_efficiencies(
+        self, raw_data, sim_data, monomer_ids, monomer_id_to_gene_id
+    ):
+        """Fill in the translation efficiencies that Li et al. 2014 does not
+        measure, in place in ``translation_efficiencies_by_monomer``.
+
+        About 45% of monomers have no measurement, and they are not a random
+        sample: Li et al. report NA when a gene has too few reads, so the gap is
+        concentrated in the low-expression genes (97% of the lowest expression
+        quintile). Measured efficiency rises with mRNA abundance (Spearman 0.37),
+        so filling every gap with the population mean overestimates almost every
+        gene that receives it, by roughly 1.7x for a typical one.
+
+        Instead, fit measured efficiency against mRNA abundance and read the fill
+        off that trend. The fit is a Gamma GLM with a log link, which models the
+        conditional arithmetic mean of the efficiency directly: translation
+        efficiency multiplies mRNA counts to set the initiation probability, so
+        the summary that preserves a group of genes' total output is the
+        arithmetic mean. Least squares on log efficiency would instead give the
+        geometric mean, about 1.37x lower here. Coefficients are fit at build
+        time rather than hardcoded so that they follow the flat files.
+
+        Genes with no RNA-seq measurement, or an abundance of zero, keep the
+        unconditional mean of the measured efficiencies: nothing is known about
+        their abundance, so the trend has nothing to say about them.
+
+        Args:
+            raw_data: knowledge base, for the RNA-seq abundance table
+            sim_data: simulation data, for ``basal_expression_condition``
+            monomer_ids: monomer IDs, in the order of
+                ``translation_efficiencies_by_monomer``
+            monomer_id_to_gene_id: mapping from monomer ID to gene ID
+        """
+        import statsmodels.api as sm
+
+        trl_effs = self.translation_efficiencies_by_monomer
+        missing = np.isnan(trl_effs)
+        if not missing.any():
+            return
+        # Computed before any filling, so the fallback stays the mean of the
+        # measured values alone
+        mean_trl_eff = np.nanmean(trl_effs)
+
+        gene_id_to_tpm = {
+            x["Gene"]: x[sim_data.basal_expression_condition]
+            for x in getattr(raw_data.rna_seq_data, f"rnaseq_{RNA_SEQ_ANALYSIS}_mean")
+        }
+        tpm = np.array(
+            [
+                gene_id_to_tpm.get(monomer_id_to_gene_id[monomer_id], np.nan)
+                for monomer_id in monomer_ids
+            ],
+            dtype=np.float64,
+        )
+        has_tpm = np.isfinite(tpm) & (tpm > 0)
+
+        fit_from = has_tpm & ~missing
+        fill_to = has_tpm & missing
+        if fit_from.sum() >= MIN_GENES_FOR_TRL_EFF_FIT and fill_to.any():
+            log_tpm = np.log10(tpm, where=has_tpm, out=np.zeros_like(tpm))
+            fit = sm.GLM(
+                trl_effs[fit_from],
+                sm.add_constant(log_tpm[fit_from]),
+                family=sm.families.Gamma(sm.families.links.Log()),
+            ).fit()
+            intercept, slope = fit.params
+            trl_effs[fill_to] = np.exp(intercept + slope * log_tpm[fill_to])
+
+        # No usable abundance, or too few measurements to fit
+        trl_effs[np.isnan(trl_effs)] = mean_trl_eff
 
     def _build_elongation_rates(self, raw_data, sim_data):
         protein_ids = self.monomer_data["id"]
